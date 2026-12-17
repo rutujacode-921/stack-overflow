@@ -9,6 +9,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import axiosInstance from "@/lib/axiosinstance";
+import { useI18n } from "@/lib/i18n";
 import Link from "next/link";
 import React, { useState } from "react";
 import { toast } from "react-toastify";
@@ -16,6 +17,7 @@ import { toast } from "react-toastify";
 type Method = "email" | "phone";
 
 export default function ForgotPasswordPage() {
+  const { t } = useI18n();
   const [method, setMethod] = useState<Method>("email");
   const [identifier, setIdentifier] = useState("");
   const [loading, setLoading] = useState(false);
@@ -37,8 +39,8 @@ export default function ForgotPasswordPage() {
     if (!identifier.trim()) {
       toast.error(
         method === "email"
-          ? "Enter your registered email address"
-          : "Enter your registered phone number"
+          ? t("forgot.enterEmail")
+          : t("forgot.enterPhone")
       );
       return;
     }
@@ -51,9 +53,9 @@ export default function ForgotPasswordPage() {
         message: res.data.message,
         previewUrl: res.data.emailPreviewUrl || null,
       });
-      toast.success("Password reset successfully");
+      toast.success(t("forgot.success"));
     } catch (err: any) {
-      const msg = err.response?.data?.message || "Failed to reset password";
+      const msg = err.response?.data?.message || t("forgot.failed");
       if (err.response?.status === 429) {
         setWarning(msg);
       } else {
@@ -82,37 +84,35 @@ export default function ForgotPasswordPage() {
         <Card>
           <CardHeader className="space-y-1 text-center">
             <CardTitle className="text-xl lg:text-2xl">
-              Forgot your password?
+              {t("auth.forgot")}
             </CardTitle>
             <CardDescription>
-              We&apos;ll generate a new password and send it to your registered
-              email address.
+              {t("forgot.subtitle")}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             {success ? (
               <div className="space-y-4">
                 <div className="rounded-md border border-green-200 bg-green-50 p-4 text-sm text-green-800">
-                  {success.message} It contains only letters. Log in with it
-                  right away.
+                  {success.message} {t("forgot.lettersOnly")}
                 </div>
                 {success.previewUrl && (
                   <p className="text-xs text-gray-600">
-                    Development mode, no SMTP configured:{" "}
+                    {t("forgot.devMode")}{" "}
                     <a
                       href={success.previewUrl}
                       target="_blank"
                       rel="noreferrer"
                       className="text-blue-600 hover:underline"
                     >
-                      open the test email
+                      {t("otp.openTestEmail")}
                     </a>
                     .
                   </p>
                 )}
                 <Link href="/auth">
                   <Button className="w-full bg-blue-600 hover:bg-blue-700 text-sm">
-                    Back to log in
+                    {t("forgot.backToLogin")}
                   </Button>
                 </Link>
               </div>
@@ -125,7 +125,7 @@ export default function ForgotPasswordPage() {
                     className="text-sm"
                     onClick={() => switchMethod("email")}
                   >
-                    Email
+                    {t("auth.email")}
                   </Button>
                   <Button
                     type="button"
@@ -133,15 +133,15 @@ export default function ForgotPasswordPage() {
                     className="text-sm"
                     onClick={() => switchMethod("phone")}
                   >
-                    Phone number
+                    {t("signup.phone")}
                   </Button>
                 </div>
 
                 <div className="space-y-2">
                   <Label htmlFor="identifier" className="text-sm">
                     {method === "email"
-                      ? "Registered email address"
-                      : "Registered phone number"}
+                      ? t("forgot.registeredEmail")
+                      : t("forgot.registeredPhone")}
                   </Label>
                   <Input
                     id="identifier"
@@ -168,15 +168,15 @@ export default function ForgotPasswordPage() {
                   disabled={loading}
                   className="w-full bg-blue-600 hover:bg-blue-700 text-sm"
                 >
-                  {loading ? "Generating..." : "Generate new password"}
+                  {loading ? t("forgot.generating") : t("forgot.generate")}
                 </Button>
                 <p className="text-xs text-gray-600 text-center">
-                  You can use this option once per day.
+                  {t("forgot.oncePerDay")}
                 </p>
                 <div className="text-center text-sm">
-                  Remembered it?{" "}
+                  {t("forgot.remembered")}{" "}
                   <Link href="/auth" className="text-blue-600 hover:underline">
-                    Log in
+                    {t("nav.login")}
                   </Link>
                 </div>
               </form>

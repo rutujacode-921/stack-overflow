@@ -6,6 +6,7 @@ import { Textarea } from "@/components/ui/textarea";
 import Mainlayout from "@/layout/Mainlayout";
 import { useAuth } from "@/lib/AuthContext";
 import axiosInstance from "@/lib/axiosinstance";
+import { useI18n } from "@/lib/i18n";
 import { Crown, Lock, MessageSquare, Send } from "lucide-react";
 import Link from "next/link";
 import React, { useEffect, useState } from "react";
@@ -13,6 +14,7 @@ import { toast } from "react-toastify";
 
 export default function GoldCommunityPage() {
   const { user } = useAuth();
+  const { t, formatDate } = useI18n();
   const [posts, setPosts] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [locked, setLocked] = useState(false);
@@ -35,7 +37,7 @@ export default function GoldCommunityPage() {
       if (err.response?.status === 403 || err.response?.status === 401) {
         setLocked(true);
       } else {
-        toast.error(err.response?.data?.message || "Failed to load Gold Lounge");
+        toast.error(err.response?.data?.message || t("gold.loadFailed"));
       }
     } finally {
       setLoading(false);
@@ -59,9 +61,9 @@ export default function GoldCommunityPage() {
       const res = await axiosInstance.post("/features/community", form);
       setPosts((prev) => [res.data.post, ...prev]);
       setForm({ title: "", content: "", category: "Architecture" });
-      toast.success("Discussion published to Gold Lounge");
+      toast.success(t("gold.published"));
     } catch (err: any) {
-      toast.error(err.response?.data?.message || "Failed to post");
+      toast.error(err.response?.data?.message || t("feed.publishFailed"));
     } finally {
       setSubmitting(false);
     }
@@ -80,7 +82,7 @@ export default function GoldCommunityPage() {
       );
       setReplyText((prev) => ({ ...prev, [postId]: "" }));
     } catch (err: any) {
-      toast.error(err.response?.data?.message || "Failed to reply");
+      toast.error(err.response?.data?.message || t("feed.commentFailed"));
     }
   };
 
@@ -90,14 +92,13 @@ export default function GoldCommunityPage() {
         <div className="flex items-center justify-between flex-wrap gap-3">
           <div>
             <Badge className="bg-yellow-100 text-yellow-800 border border-yellow-300 mb-2">
-              <Crown className="w-3.5 h-3.5 mr-1" /> Gold Exclusive Community
+              <Crown className="w-3.5 h-3.5 mr-1" /> {t("gold.badge")}
             </Badge>
             <h1 className="text-2xl font-bold text-gray-900">
-              Gold Members Lounge
+              {t("gold.title")}
             </h1>
             <p className="text-sm text-gray-600">
-              Private architecture critiques, AMAs, and showcases for Gold
-              members.
+              {t("gold.subtitle")}
             </p>
           </div>
         </div>
@@ -111,16 +112,14 @@ export default function GoldCommunityPage() {
             <CardContent className="p-8 text-center space-y-4">
               <Lock className="w-10 h-10 text-yellow-600 mx-auto" />
               <h2 className="text-xl font-semibold text-gray-900">
-                Gold Membership Required
+                {t("gold.required")}
               </h2>
               <p className="text-sm text-gray-600 max-w-md mx-auto">
-                Exclusive community features are unlocked with the{" "}
-                <strong>Gold Plan (₹999/month)</strong>, alongside unlimited
-                questions, highest search priority, and VIP support.
+                {t("gold.requiredBody")}
               </p>
               <Link href={user ? "/pricing" : "/auth"}>
                 <Button className="bg-yellow-500 hover:bg-yellow-600 text-gray-900 font-semibold">
-                  {user ? "Upgrade to Gold" : "Log in to Upgrade"}
+                  {user ? t("gold.upgrade") : t("gold.loginToUpgrade")}
                 </Button>
               </Link>
             </CardContent>
@@ -129,13 +128,13 @@ export default function GoldCommunityPage() {
           <>
             <Card>
               <CardHeader>
-                <CardTitle className="text-base">Start a Gold Discussion</CardTitle>
+                <CardTitle className="text-base">{t("gold.start")}</CardTitle>
               </CardHeader>
               <CardContent>
                 <form onSubmit={handleCreatePost} className="space-y-3">
                   <div className="flex flex-col sm:flex-row gap-3">
                     <Input
-                      placeholder="Topic title"
+                      placeholder={t("gold.topic")}
                       value={form.title}
                       onChange={(e) =>
                         setForm({ ...form, title: e.target.value })
@@ -148,14 +147,14 @@ export default function GoldCommunityPage() {
                         setForm({ ...form, category: e.target.value })
                       }
                     >
-                      <option value="Architecture">Architecture</option>
-                      <option value="AMA">AMA</option>
-                      <option value="Code Review">Code Review</option>
-                      <option value="Showcase">Showcase</option>
+                      <option value="Architecture">{t("gold.cat.Architecture")}</option>
+                      <option value="AMA">{t("gold.cat.AMA")}</option>
+                      <option value="Code Review">{t("gold.cat.Code Review")}</option>
+                      <option value="Showcase">{t("gold.cat.Showcase")}</option>
                     </select>
                   </div>
                   <Textarea
-                    placeholder="Share insights, code architecture, or ask Gold peers..."
+                    placeholder={t("gold.contentPlaceholder")}
                     value={form.content}
                     onChange={(e) =>
                       setForm({ ...form, content: e.target.value })
@@ -166,7 +165,7 @@ export default function GoldCommunityPage() {
                     disabled={submitting}
                     className="bg-yellow-500 hover:bg-yellow-600 text-gray-900 font-semibold"
                   >
-                    {submitting ? "Publishing..." : "Publish Post"}
+                    {submitting ? t("feed.publishing") : t("feed.publish")}
                   </Button>
                 </form>
               </CardContent>
@@ -175,7 +174,7 @@ export default function GoldCommunityPage() {
             <div className="space-y-4">
               {posts.length === 0 ? (
                 <p className="text-sm text-gray-500 text-center py-6">
-                  No Gold Lounge discussions yet. Start the first one!
+                  {t("gold.empty")}
                 </p>
               ) : (
                 posts.map((post) => (
@@ -183,11 +182,11 @@ export default function GoldCommunityPage() {
                     <CardHeader>
                       <div className="flex items-center justify-between gap-2">
                         <CardTitle className="text-lg">{post.title}</CardTitle>
-                        <Badge variant="secondary">{post.category}</Badge>
+                        <Badge variant="secondary">{t(`gold.cat.${post.category}`)}</Badge>
                       </div>
                       <p className="text-xs text-gray-500">
-                        By {post.authorName} •{" "}
-                        {new Date(post.createdAt).toLocaleDateString()}
+                        {t("gold.by", { name: post.authorName })} •{" "}
+                        {formatDate(post.createdAt)}
                       </p>
                     </CardHeader>
                     <CardContent className="space-y-4">
@@ -198,7 +197,7 @@ export default function GoldCommunityPage() {
                       <div className="border-t pt-3 space-y-2">
                         <p className="text-xs font-semibold text-gray-600 flex items-center gap-1">
                           <MessageSquare className="w-3.5 h-3.5" />
-                          Replies ({post.replies?.length || 0})
+                          {t("gold.replies", { count: post.replies?.length || 0 })}
                         </p>
                         {(post.replies || []).map((r: any, idx: number) => (
                           <div
@@ -211,7 +210,7 @@ export default function GoldCommunityPage() {
                         ))}
                         <div className="flex gap-2 pt-1">
                           <Input
-                            placeholder="Write a reply..."
+                            placeholder={t("feed.replyPlaceholder")}
                             value={replyText[post._id] || ""}
                             onChange={(e) =>
                               setReplyText((prev) => ({

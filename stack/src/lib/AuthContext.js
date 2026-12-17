@@ -25,24 +25,37 @@ export const AuthProvider = ({ children }) => {
     setUser(merged);
   };
 
+  const clearLocalSession = () => {
+    setUser(null);
+    if (typeof window !== "undefined") {
+      localStorage.removeItem("user");
+    }
+  };
+
   const refreshUser = async () => {
     if (typeof window === "undefined") return null;
     const stored = localStorage.getItem("user");
     if (!stored) return null;
     try {
-      const res = await axiosInstance.get("/subscription/me");
-      if (res.data?.user) {
-        persistUser(res.data.user);
-        return res.data.user;
+      const res = await axiosInstance.get("/user/me");
+      if (res.data?.data) {
+        persistUser(res.data.data);
+        return res.data.data;
       }
     } catch {
-      // ignore background refresh error if token expired
+      // A dead session is handled by the auth:expired listener below.
     }
     return null;
   };
 
   useEffect(() => {
     refreshUser();
+    const onExpired = (e) => {
+      clearLocalSession();
+      toast.info(e.detail || "Your session ended. Please log in again.");
+    };
+    window.addEventListener("auth:expired", onExpired);
+    return () => window.removeEventListener("auth:expired", onExpired);
   }, []);
 
   const Signup = async ({ name, email, phone, password }) => {
@@ -69,6 +82,10 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
+  /**
+   * Returns the user on success, or `{ otpRequired, challengeId, destination, ... }`
+   * when this device isn't trusted yet and an emailed code is needed.
+   */
   const Login = async ({ email, password }) => {
     setloading(true);
     seterror(null);
@@ -77,6 +94,7 @@ export const AuthProvider = ({ children }) => {
         email,
         password,
       });
+      if (res.data.otpRequired) return res.data;
       const { data, token } = res.data;
       persistUser(data, token);
       toast.success("Login Successful");
@@ -91,11 +109,35 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  const Logout = () => {
-    setUser(null);
-    if (typeof window !== "undefined") {
-      localStorage.removeItem("user");
+  const verifyLoginOtp = async ({ challengeId, code, rememberDevice }) => {
+    setloading(true);
+    try {
+      const res = await axiosInstance.post("/user/login/verify-otp", {
+        challengeId,
+        code,
+        rememberDevice,
+      });
+      const { data, token } = res.data;
+      persistUser(data, token);
+      toast.success("Login Successful");
+      return data;
+    } finally {
+      setloading(false);
     }
+  };
+
+  const resendLoginOtp = async (challengeId) => {
+    const res = await axiosInstance.post("/user/login/resend-otp", { challengeId });
+    return res.data;
+  };
+
+  const Logout = async () => {
+    try {
+      await axiosInstance.post("/user/logout");
+    } catch {
+      // Already signed out server-side.
+    }
+    clearLocalSession();
     toast.info("Logged out");
   };
 
@@ -105,11 +147,14 @@ export const AuthProvider = ({ children }) => {
         user,
         Signup,
         Login,
+        verifyLoginOtp,
+        resendLoginOtp,
         Logout,
         loading,
         error,
         persistUser,
         refreshUser,
+        clearLocalSession,
       }}
     >
       {children}

@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import Mainlayout from "@/layout/Mainlayout";
 import { useAuth } from "@/lib/AuthContext";
 import axiosInstance from "@/lib/axiosinstance";
+import { useI18n } from "@/lib/i18n";
 import { Crown, Filter, Lock, Search } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/router";
@@ -15,6 +16,7 @@ import { toast } from "react-toastify";
 export default function Home() {
   const { user } = useAuth();
   const router = useRouter();
+  const { t, formatDate } = useI18n();
   const [question, setquestion] = useState<any[]>([]);
   const [loading, setloading] = useState(true);
   const [advancedAllowed, setAdvancedAllowed] = useState(false);
@@ -53,7 +55,7 @@ export default function Home() {
       setquestion(res.data.data || []);
       setAdvancedAllowed(Boolean(res.data.advancedAllowed));
     } catch (error: any) {
-      toast.error(error.response?.data?.message || "Failed to load questions");
+      toast.error(error.response?.data?.message || t("home.loadFailed"));
     } finally {
       setloading(false);
     }
@@ -73,7 +75,7 @@ export default function Home() {
 
   const handleQuickSort = (sortMode: string) => {
     if (!advancedAllowed && sortMode !== "newest") {
-      toast.info("Upgrade to Bronze (₹99/mo) or higher to use advanced filters");
+      toast.info(t("home.upgradeForFilters"));
       router.push("/pricing");
       return;
     }
@@ -92,7 +94,7 @@ export default function Home() {
       })
       .then((res) => setquestion(res.data.data || []))
       .catch((err) =>
-        toast.error(err.response?.data?.message || "Filter failed")
+        toast.error(err.response?.data?.message || t("home.filterFailed"))
       );
   };
 
@@ -100,12 +102,12 @@ export default function Home() {
     <Mainlayout>
       <main className="min-w-0 p-2 lg:p-4">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-5 gap-4">
-          <h1 className="text-xl lg:text-2xl font-semibold">Top Questions</h1>
+          <h1 className="text-xl lg:text-2xl font-semibold">{t("home.title")}</h1>
           <button
             onClick={() => router.push("/ask")}
             className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded text-sm font-medium whitespace-nowrap"
           >
-            Ask Question
+            {t("home.ask")}
           </button>
         </div>
 
@@ -117,12 +119,12 @@ export default function Home() {
               <Input
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Basic search by title, body, or tag..."
+                placeholder={t("home.searchPlaceholder")}
                 className="pl-9"
               />
             </div>
             <Button type="submit" variant="outline">
-              Search
+              {t("common.search")}
             </Button>
             <Button
               type="button"
@@ -132,7 +134,7 @@ export default function Home() {
             >
               {!advancedAllowed && <Lock className="w-3.5 h-3.5 text-amber-600" />}
               <Filter className="w-3.5 h-3.5" />
-              Filters
+              {t("home.filters")}
             </Button>
           </div>
 
@@ -142,25 +144,21 @@ export default function Home() {
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm">
                   <div className="flex items-center gap-2 text-gray-700">
                     <Lock className="w-4 h-4 text-orange-600" />
-                    <span>
-                      Advanced search filters (tag, status, min votes, date
-                      range, sorting) are unlocked on{" "}
-                      <strong>Bronze (₹99/mo)</strong> and above.
-                    </span>
+                    <span>{t("home.filtersLocked")}</span>
                   </div>
                   <Link href="/pricing">
                     <Button
                       size="sm"
                       className="bg-orange-600 hover:bg-orange-700 text-white"
                     >
-                      Upgrade Plan
+                      {t("sub.upgrade")}
                     </Button>
                   </Link>
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
                   <Input
-                    placeholder="Exact tag (e.g. react)"
+                    placeholder={t("home.exactTag")}
                     value={filters.tag}
                     onChange={(e) =>
                       setFilters({ ...filters, tag: e.target.value })
@@ -173,14 +171,14 @@ export default function Home() {
                       setFilters({ ...filters, status: e.target.value })
                     }
                   >
-                    <option value="all">All Status</option>
-                    <option value="unanswered">Unanswered</option>
-                    <option value="answered">Answered</option>
+                    <option value="all">{t("home.allStatus")}</option>
+                    <option value="unanswered">{t("home.unanswered")}</option>
+                    <option value="answered">{t("home.answered")}</option>
                   </select>
                   <Input
                     type="number"
                     min={0}
-                    placeholder="Min net votes"
+                    placeholder={t("home.minVotes")}
                     value={filters.minVotes}
                     onChange={(e) =>
                       setFilters({ ...filters, minVotes: e.target.value })
@@ -193,14 +191,14 @@ export default function Home() {
                       setFilters({ ...filters, dateRange: e.target.value })
                     }
                   >
-                    <option value="all">Any Time</option>
-                    <option value="today">Today</option>
-                    <option value="week">Last 7 Days</option>
-                    <option value="month">Last 30 Days</option>
+                    <option value="all">{t("home.anyTime")}</option>
+                    <option value="today">{t("home.today")}</option>
+                    <option value="week">{t("home.week")}</option>
+                    <option value="month">{t("home.month")}</option>
                   </select>
                   <div className="flex gap-2">
                     <Button type="submit" size="sm" className="bg-blue-600 text-white">
-                      Apply
+                      {t("home.apply")}
                     </Button>
                     <Button
                       type="button"
@@ -218,7 +216,7 @@ export default function Home() {
                         fetchQuestions({ resetFilters: true });
                       }}
                     >
-                      Reset
+                      {t("home.reset")}
                     </Button>
                   </div>
                 </div>
@@ -228,7 +226,7 @@ export default function Home() {
         </form>
 
         <div className="flex flex-col sm:flex-row items-start sm:items-center mb-4 text-sm gap-2 sm:gap-4">
-          <span className="text-gray-600">{question.length} questions</span>
+          <span className="text-gray-600">{t("home.questionCount", { count: question.length })}</span>
           <div className="flex flex-wrap gap-1 sm:gap-2">
             <button
               onClick={() => handleQuickSort("newest")}
@@ -238,7 +236,7 @@ export default function Home() {
                   : "text-gray-600 hover:bg-gray-100"
               }`}
             >
-              Newest
+              {t("home.newest")}
             </button>
             <button
               onClick={() => handleQuickSort("votes")}
@@ -248,7 +246,7 @@ export default function Home() {
                   : "text-gray-600 hover:bg-gray-100"
               }`}
             >
-              Most Votes {!advancedAllowed && "🔒"}
+              {t("home.mostVotes")} {!advancedAllowed && "🔒"}
             </button>
             <button
               onClick={() => handleQuickSort("answers")}
@@ -258,7 +256,7 @@ export default function Home() {
                   : "text-gray-600 hover:bg-gray-100"
               }`}
             >
-              Most Answers {!advancedAllowed && "🔒"}
+              {t("home.mostAnswers")} {!advancedAllowed && "🔒"}
             </button>
           </div>
         </div>
@@ -268,7 +266,7 @@ export default function Home() {
             <div className="animate-spin rounded-full h-10 w-10 border-t-2 border-b-2 border-blue-500"></div>
           </div>
         ) : question.length === 0 ? (
-          <div className="text-center text-gray-500 mt-6">No question found.</div>
+          <div className="text-center text-gray-500 mt-6">{t("question.notFound")}</div>
         ) : (
           <div className="space-y-4">
             {question.map((q: any) => (
@@ -284,7 +282,7 @@ export default function Home() {
                       <div className="font-medium">
                         {(q.upvote?.length || 0) - (q.downvote?.length || 0)}
                       </div>
-                      <div className="text-xs">votes</div>
+                      <div className="text-xs">{t("home.votes")}</div>
                     </div>
                     <div className="text-center">
                       <div
@@ -297,7 +295,7 @@ export default function Home() {
                         {q.noofanswer}
                       </div>
                       <div className="text-xs">
-                        {q.noofanswer === 1 ? "answer" : "answers"}
+                        {q.noofanswer === 1 ? t("home.answer") : t("home.answers")}
                       </div>
                     </div>
                   </div>
@@ -311,7 +309,7 @@ export default function Home() {
                       </Link>
                       {q.isPriorityBoosted && (
                         <Badge className="bg-yellow-100 text-yellow-800 border border-yellow-300 text-[10px]">
-                          <Crown className="w-3 h-3 mr-1" /> Priority
+                          <Crown className="w-3 h-3 mr-1" /> {t("home.priority")}
                         </Badge>
                       )}
                     </div>
@@ -347,7 +345,7 @@ export default function Home() {
                           </span>
                         </Link>
                         <PlanBadge plan={q.authorPlan} size="sm" />
-                        <span>asked {new Date(q.askedon).toLocaleDateString()}</span>
+                        <span>{t("question.asked", { date: formatDate(q.askedon) })}</span>
                       </div>
                     </div>
                   </div>

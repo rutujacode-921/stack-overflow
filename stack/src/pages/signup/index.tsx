@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useAuth } from "@/lib/AuthContext";
+import { useI18n } from "@/lib/i18n";
 import { useState } from "react";
 import { useRouter } from "next/router";
 import { toast } from "react-toastify";
@@ -18,6 +19,7 @@ import { toast } from "react-toastify";
 export default function SignUpPage() {
   const router = useRouter();
   const { Signup, loading } = useAuth();
+  const { t } = useI18n();
   const [form, setform] = useState({ name: "", email: "", phone: "", password: "" });
   const handleChange = (e: any) => {
     setform({ ...form, [e.target.id]: e.target.value });
@@ -25,7 +27,7 @@ export default function SignUpPage() {
   const handlesubmit = async (e: any) => {
     e.preventDefault();
     if (!form.name || !form.email || !form.password) {
-      toast.error("ALL Fields are required");
+      toast.error(t("auth.allFieldsRequired"));
       return;
     }
     try {
@@ -54,10 +56,10 @@ export default function SignUpPage() {
           <Card>
             <CardHeader className="space-y-1 text-center">
               <CardTitle className="text-xl lg:text-2xl">
-                Create your account
+                {t("signup.title")}
               </CardTitle>
               <CardDescription>
-                Join the Stack Overflow community
+                {t("signup.subtitle")}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -83,7 +85,7 @@ export default function SignUpPage() {
                     d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
                   />
                 </svg>
-                Sign up with Google
+                {t("signup.google")}
               </Button>
 
               <Button
@@ -101,7 +103,7 @@ export default function SignUpPage() {
                     clipRule="evenodd"
                   />
                 </svg>
-                Sign up with GitHub
+                {t("signup.github")}
               </Button>
 
               <div className="relative">
@@ -110,25 +112,25 @@ export default function SignUpPage() {
                 </div>
                 <div className="relative flex justify-center text-xs uppercase">
                   <span className="bg-white px-2 text-muted-foreground">
-                    Or continue with
+                    {t("auth.orContinue")}
                   </span>
                 </div>
               </div>
 
               <div className="space-y-2">
                 <Label htmlFor="name" className="text-sm">
-                  Display name
+                  {t("signup.displayName")}
                 </Label>
                 <Input
                   id="name"
-                  placeholder="Enter your display name"
+                  placeholder={t("signup.displayNamePlaceholder")}
                   value={form.name}
                   onChange={handleChange}
                 />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="email" className="text-sm">
-                  Email
+                  {t("auth.email")}
                 </Label>
                 <Input
                   id="email"
@@ -140,7 +142,7 @@ export default function SignUpPage() {
               </div>
               <div className="space-y-2">
                 <Label htmlFor="phone" className="text-sm">
-                  Phone number <span className="text-gray-500">(optional)</span>
+                  {t("signup.phone")} <span className="text-gray-500">({t("common.optional")})</span>
                 </Label>
                 <Input
                   id="phone"
@@ -150,12 +152,12 @@ export default function SignUpPage() {
                   onChange={handleChange}
                 />
                 <p className="text-xs text-gray-600">
-                  Lets you reset your password with your phone number.
+                  {t("signup.phoneHelp")}
                 </p>
               </div>
               <div className="space-y-2">
                 <Label htmlFor="password" className="text-sm">
-                  Password
+                  {t("auth.password")}
                 </Label>
                 <Input
                   id="password"
@@ -164,21 +166,20 @@ export default function SignUpPage() {
                   onChange={handleChange}
                 />
                 <p className="text-xs text-gray-600">
-                  Passwords must contain at least eight characters, including at
-                  least 1 letter and 1 number.
+                  {t("signup.passwordHelp")}
                 </p>
               </div>
 
               <div className="flex items-start space-x-2">
                 <Checkbox id="terms" className="mt-1" />
                 <Label htmlFor="terms" className="text-sm leading-relaxed">
-                  I agree to the{" "}
+                  {t("signup.agree")}{" "}
                   <Link href="#" className="text-blue-600 hover:underline">
-                    Terms of Service
+                    {t("signup.terms")}
                   </Link>{" "}
-                  and{" "}
+                  {t("common.and")}{" "}
                   <Link href="#" className="text-blue-600 hover:underline">
-                    Privacy Policy
+                    {t("signup.privacy")}
                   </Link>
                 </Label>
               </div>
@@ -187,13 +188,13 @@ export default function SignUpPage() {
                 type="submit"
                 className="w-full bg-blue-600 hover:bg-blue-700 text-sm"
               >
-                {loading ? "Signing up.." : "Sign up"}
+                {loading ? t("signup.signingUp") : t("auth.signup")}
               </Button>
 
               <div className="text-center text-sm">
-                Already have an account?{" "}
+                {t("signup.haveAccount")}{" "}
                 <Link href="/auth" className="text-blue-600 hover:underline">
-                  Log in
+                  {t("nav.login")}
                 </Link>
               </div>
             </CardContent>

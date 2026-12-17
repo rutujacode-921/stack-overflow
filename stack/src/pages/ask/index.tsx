@@ -7,6 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import Mainlayout from "@/layout/Mainlayout";
 import { useAuth } from "@/lib/AuthContext";
 import axiosInstance from "@/lib/axiosinstance";
+import { useI18n } from "@/lib/i18n";
 import { AlertCircle, Plus, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/router";
@@ -16,6 +17,7 @@ import { toast } from "react-toastify";
 const AskQuestionPage = () => {
   const router = useRouter();
   const { user } = useAuth();
+  const { t } = useI18n();
   const [formData, setFormData] = useState({
     title: "",
     body: "",
@@ -53,7 +55,7 @@ const AskQuestionPage = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) {
-      toast.error("Please login to ask question");
+      toast.error(t("ask.loginRequired"));
       router.push("/auth");
       return;
     }
@@ -68,11 +70,11 @@ const AskQuestionPage = () => {
         },
       });
       if (res.data.data) {
-        toast.success("Question posted successfully");
+        toast.success(t("ask.posted"));
         router.push("/");
       }
     } catch (error: any) {
-      const msg = error.response?.data?.message || "Something went wrong";
+      const msg = error.response?.data?.message || t("common.error");
       if (error.response?.data?.code === "DAILY_LIMIT_REACHED") {
         setLimitError(msg);
       }
@@ -104,14 +106,14 @@ const AskQuestionPage = () => {
       <div className="max-w-6xl mx-auto">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
           <h1 className="text-xl lg:text-2xl font-semibold">
-            Ask a public question
+            {t("ask.title")}
           </h1>
           {quota && (
             <div className="text-xs px-3 py-1.5 rounded-full bg-orange-50 border border-orange-200 text-orange-800 font-medium">
-              {quota.planName} Plan:{" "}
+              {t("ask.planLabel", { plan: quota.planName })}{" "}
               {quota.limit === null
-                ? "Unlimited questions/day"
-                : `${quota.usedToday} / ${quota.limit} questions used today`}
+                ? t("ask.unlimited")
+                : t("ask.usedToday", { used: quota.usedToday, limit: quota.limit })}
             </div>
           )}
         </div>
@@ -122,12 +124,12 @@ const AskQuestionPage = () => {
               <AlertCircle className="w-4 h-4 shrink-0" />
               <span>
                 {limitError ||
-                  `Daily question limit reached (${quota?.usedToday}/${quota?.limit} on ${quota?.planName} plan).`}
+                  t("ask.limitReached", { used: quota?.usedToday, limit: quota?.limit, plan: quota?.planName })}
               </span>
             </div>
             <Link href="/pricing">
               <Button size="sm" className="bg-orange-600 hover:bg-orange-700 text-white">
-                Upgrade Plan
+                {t("sub.upgrade")}
               </Button>
             </Link>
           </div>
@@ -137,57 +139,56 @@ const AskQuestionPage = () => {
           <Card>
             <CardHeader>
               <CardTitle className="text-lg lg:text-xl">
-                Writing a good question
+                {t("ask.writingGood")}
               </CardTitle>
             </CardHeader>
 
             <CardContent className="space-y-6">
               <div>
                 <Label htmlFor="title" className="text-base font-semibold">
-                  Title
+                  {t("ask.titleLabel")}
                 </Label>
                 <p className="text-sm text-gray-600 mb-2">
-                  Be specific and imagine you're asking a question to another
-                  person.
+                  {t("ask.titleHelp")}
                 </p>
                 <Input
                   id="title"
                   required
                   value={formData.title}
                   onChange={handleChange}
-                  placeholder="e.g. How to center a div in CSS?"
+                  placeholder={t("ask.titlePlaceholder")}
                   className="w-full"
                 />
               </div>
 
               <div>
                 <Label htmlFor="body" className="text-base font-semibold">
-                  What are the details of your problem?
+                  {t("ask.bodyLabel")}
                 </Label>
                 <p className="text-sm text-gray-600 mb-2">
-                  Introduce the problem and expand on what you put in the title.
+                  {t("ask.bodyHelp")}
                 </p>
                 <Textarea
                   id="body"
                   required
                   value={formData.body}
                   onChange={handleChange}
-                  placeholder="Describe your problem in detail..."
+                  placeholder={t("ask.bodyPlaceholder")}
                   className="min-h-32 lg:min-h-48 w-full"
                 />
               </div>
               <div>
                 <Label htmlFor="tags" className="text-base font-semibold">
-                  Tags
+                  {t("ask.tags")}
                 </Label>
                 <p className="text-sm text-gray-600 mb-2">
-                  Add up to 5 tags to describe what your question is about.
+                  {t("ask.tagsHelp")}
                 </p>
                 <div className="flex gap-2 mb-2">
                   <Input
                     value={newTag}
                     onChange={(e) => setNewTag(e.target.value)}
-                    placeholder="e.g. javascript react nextjs"
+                    placeholder={t("ask.tagsPlaceholder")}
                     className="w-full"
                   />
                   <Button
@@ -223,7 +224,7 @@ const AskQuestionPage = () => {
 
               <div className="flex flex-col sm:flex-row space-y-2 sm:space-y-0 sm:space-x-4">
                 <Button type="submit" className="bg-blue-600 text-white">
-                  Review your question
+                  {t("ask.submit")}
                 </Button>
               </div>
             </CardContent>

@@ -8,7 +8,10 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
+import OtpDialog, { OtpChallenge } from "@/components/OtpDialog";
 import { useAuth } from "@/lib/AuthContext";
+import { useI18n } from "@/lib/i18n";
 import Link from "next/link";
 import { useRouter } from "next/router";
 import React, { useState } from "react";
@@ -16,22 +19,55 @@ import { toast } from "react-toastify";
 
 const index = () => {
   const router = useRouter();
-  const { Login, loading } = useAuth();
+  const { Login, verifyLoginOtp, resendLoginOtp, loading } = useAuth();
+  const { t } = useI18n();
   const [form, setform] = useState({ email: "", password: "" });
+  const [challenge, setChallenge] = useState<OtpChallenge | null>(null);
+  const [rememberDevice, setRememberDevice] = useState(true);
+  const [otpError, setOtpError] = useState<string | null>(null);
   const handleChange = (e: any) => {
     setform({ ...form, [e.target.id]: e.target.value });
   };
   const handlesubmit = async (e: any) => {
     e.preventDefault();
     if (!form.email || !form.password) {
-      toast.error("ALL Fields are required");
+      toast.error(t("auth.allFieldsRequired"));
       return;
     }
     try {
-      await Login(form);
+      const result: any = await Login(form);
+      if (result?.otpRequired) {
+        setOtpError(null);
+        setChallenge(result);
+        return;
+      }
       router.push("/");
     } catch (error) {
       console.log(error);
+    }
+  };
+
+  const handleVerify = async (code: string) => {
+    if (!challenge) return;
+    setOtpError(null);
+    try {
+      await verifyLoginOtp({ challengeId: challenge.challengeId, code, rememberDevice });
+      setChallenge(null);
+      router.push("/");
+    } catch (err: any) {
+      setOtpError(err.response?.data?.message || t("otp.failed"));
+    }
+  };
+
+  const handleResend = async () => {
+    if (!challenge) return;
+    try {
+      const next = await resendLoginOtp(challenge.challengeId);
+      setChallenge(next);
+      setOtpError(null);
+      toast.info(t("otp.resent"));
+    } catch (err: any) {
+      setOtpError(err.response?.data?.message || t("otp.failed"));
     }
   };
   return (
@@ -53,10 +89,10 @@ const index = () => {
           <Card>
             <CardHeader className="space-y-1 text-center">
               <CardTitle className="text-xl lg:text-2xl">
-                Log in to your account
+                {t("auth.loginTitle")}
               </CardTitle>
               <CardDescription>
-                Enter your email and password to access Stack Overflow
+                {t("auth.loginSubtitle")}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -82,7 +118,7 @@ const index = () => {
                     d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
                   />
                 </svg>
-                Log in with Google
+                {t("auth.loginGoogle")}
               </Button>
               <Button
                 variant="outline"
@@ -99,7 +135,7 @@ const index = () => {
                     clipRule="evenodd"
                   />
                 </svg>
-                Log in with GitHub
+                {t("auth.loginGithub")}
               </Button>
               <div className="relative">
                 <div className="absolute inset-0 flex items-center">
@@ -107,14 +143,14 @@ const index = () => {
                 </div>
                 <div className="relative flex justify-center text-xs uppercase">
                   <span className="bg-white px-2 text-muted-foreground">
-                    Or continue with
+                    {t("auth.orContinue")}
                   </span>
                 </div>
               </div>
 
               <div className="space-y-2">
                 <Label htmlFor="email" className="text-sm">
-                  Email
+                  {t("auth.email")}
                 </Label>
                 <Input
                   id="email"
@@ -126,7 +162,7 @@ const index = () => {
               </div>
               <div className="space-y-2">
                 <Label htmlFor="password" className="text-sm">
-                  Password
+                  {t("auth.password")}
                 </Label>
                 <Input
                   id="password"
@@ -139,22 +175,41 @@ const index = () => {
                 type="submit"
                 className="w-full bg-blue-600 hover:bg-blue-700 text-sm"
               >
-                {loading ? "loading" : "Log in"}
+                {loading ? t("common.loading") : t("nav.login")}
               </Button>
               <div className="text-center text-sm">
                 <Link href="/forgot-password" className="text-blue-600 hover:underline">
-                  Forgot your password?
+                  {t("auth.forgot")}
                 </Link>
               </div>
               <div className="text-center text-sm">
-                Don't have an account?{" "}
+                {t("auth.noAccount")}{" "}
                 <Link href="/signup" className="text-blue-600 hover:underline">
-                  Sign up
+                  {t("auth.signup")}
                 </Link>
               </div>
             </CardContent>
           </Card>
         </form>
+        <OtpDialog
+          open={Boolean(challenge)}
+          title={t("auth.newDeviceTitle")}
+          description={t("auth.newDeviceHelp")}
+          challenge={challenge}
+          busy={loading}
+          error={otpError}
+          onVerify={handleVerify}
+          onResend={handleResend}
+          onClose={() => setChallenge(null)}
+        >
+          <label className="flex items-center gap-2 text-sm text-gray-700">
+            <Checkbox
+              checked={rememberDevice}
+              onCheckedChange={(v) => setRememberDevice(v === true)}
+            />
+            {t("auth.rememberDevice")}
+          </label>
+        </OtpDialog>
       </div>
     </div>
   );

@@ -17,6 +17,10 @@ import Mainlayout from "@/layout/Mainlayout";
 import { useAuth } from "@/lib/AuthContext";
 import axiosInstance from "@/lib/axiosinstance";
 import { downloadInvoicePdf } from "@/pages/pricing";
+import ReputationPanel from "@/components/profile/ReputationPanel";
+import SessionsPanel from "@/components/profile/SessionsPanel";
+import TransferPanel from "@/components/profile/TransferPanel";
+import { useI18n } from "@/lib/i18n";
 import {
   Bookmark,
   Calendar,
@@ -28,6 +32,9 @@ import {
   Headphones,
   Plus,
   Sparkles,
+  Trophy,
+  UserCheck,
+  UserPlus,
   X,
 } from "lucide-react";
 import Link from "next/link";
@@ -37,6 +44,9 @@ import { toast } from "react-toastify";
 
 const UserProfilePage = () => {
   const { user, persistUser } = useAuth();
+  const { t, formatDate } = useI18n();
+  const [repRefresh, setRepRefresh] = useState(0);
+  const [followBusy, setFollowBusy] = useState(false);
   const router = useRouter();
   const { id } = router.query;
   const [users, setusers] = useState<any>(null);
@@ -45,6 +55,7 @@ const UserProfilePage = () => {
   const [editForm, setEditForm] = useState({
     name: "",
     about: "",
+    phone: "",
     tags: [] as string[],
   });
   const [newTag, setNewTag] = useState("");
@@ -105,21 +116,25 @@ const UserProfilePage = () => {
     const fetchuser = async () => {
       setloading(true);
       try {
-        const res = await axiosInstance.get("/user/getalluser");
-        const matcheduser = res.data.data.find((u: any) => u._id === id);
+        const res = await axiosInstance.get(`/user/profile/${id}`);
+        const matcheduser = res.data.data;
         setusers(matcheduser);
         if (matcheduser) {
           setEditForm({
             name: matcheduser.name || "",
             about: matcheduser.about || "",
+            phone: matcheduser.phone || "",
             tags: matcheduser.tags || [],
           });
+        }
+        if (router.query.edit === "1" && user?._id && String(id) === String(user._id)) {
+          setIsEditing(true);
         }
         if (user?._id && String(id) === String(user._id)) {
           await loadDashboard();
         }
       } catch (error) {
-        console.log(error);
+        setusers(null);
       } finally {
         setloading(false);
       }
@@ -137,7 +152,7 @@ const UserProfilePage = () => {
   if (!users) {
     return (
       <Mainlayout>
-        <div className="text-center text-gray-500 mt-4">No user found.</div>
+        <div className="text-center text-gray-500 mt-4">{t("profile.notFound")}</div>
       </Mainlayout>
     );
   }
@@ -148,14 +163,37 @@ const UserProfilePage = () => {
         editForm,
       });
       if (res.data.data) {
-        setusers(res.data.data);
+        setusers((prev: any) => ({ ...prev, ...res.data.data }));
         persistUser(res.data.data);
         setIsEditing(false);
-        toast.success("Profile updated successfully!");
+        toast.success(t("profile.updated"));
+        if (res.data.profileBonusAwarded) {
+          toast.success(t("profile.bonusAwarded"));
+          setRepRefresh((n) => n + 1);
+        }
       }
-    } catch (error) {
-      console.log(error);
-      toast.error("Something went wrong");
+    } catch (error: any) {
+      toast.error(error.response?.data?.message || t("common.error"));
+    }
+  };
+
+  const toggleFollow = async () => {
+    if (!user) {
+      router.push("/auth");
+      return;
+    }
+    setFollowBusy(true);
+    try {
+      const res = await axiosInstance.post(`/feed/follow/${users._id}`);
+      setusers((prev: any) => ({
+        ...prev,
+        isFollowing: res.data.following,
+        followersCount: res.data.followersCount,
+      }));
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || t("common.error"));
+    } finally {
+      setFollowBusy(false);
     }
   };
 
@@ -184,16 +222,16 @@ const UserProfilePage = () => {
       if (res.data?.user) {
         persistUser(res.data.user);
       }
-      toast.success("Billing details updated");
+      toast.success(t("billing.updated"));
     } catch (err: any) {
-      toast.error(err.response?.data?.message || "Failed to save billing details");
+      toast.error(err.response?.data?.message || t("billing.failed"));
     } finally {
       setSavingBilling(false);
     }
   };
 
   const handleCancelSubscription = async () => {
-    if (!window.confirm("Cancel your active membership and revert to Free plan?")) {
+    if (!window.confirm(t("sub.confirmCancel"))) {
       return;
     }
     setCancelling(true);
@@ -203,10 +241,10 @@ const UserProfilePage = () => {
         persistUser(res.data.user);
         setusers(res.data.user);
       }
-      toast.info(res.data?.message || "Subscription cancelled");
+      toast.info(res.data?.message || t("sub.cancelled"));
       await loadDashboard();
     } catch (err: any) {
-      toast.error(err.response?.data?.message || "Failed to cancel subscription");
+      toast.error(err.response?.data?.message || t("common.error"));
     } finally {
       setCancelling(false);
     }
@@ -220,9 +258,9 @@ const UserProfilePage = () => {
       const res = await axiosInstance.post("/features/support", supportForm);
       setTickets((prev) => [res.data.ticket, ...prev]);
       setSupportForm({ subject: "", message: "" });
-      toast.success("Priority support ticket created");
+      toast.success(t("support.created"));
     } catch (err: any) {
-      toast.error(err.response?.data?.message || "Failed to submit ticket");
+      toast.error(err.response?.data?.message || t("common.error"));
     } finally {
       setSubmittingTicket(false);
     }
@@ -259,16 +297,27 @@ const UserProfilePage = () => {
                 <PlanBadge plan={profilePlan} size="md" />
                 {profilePlan === "gold" && (
                   <Badge className="bg-yellow-500 text-gray-900">
-                    <Crown className="w-3 h-3 mr-1" /> Featured Profile
+                    <Crown className="w-3 h-3 mr-1" /> {t("profile.featured")}
                   </Badge>
                 )}
                 {profilePlan === "silver" && (
                   <Badge className="bg-slate-600 text-white">
-                    <Sparkles className="w-3 h-3 mr-1" /> Enhanced Profile
+                    <Sparkles className="w-3 h-3 mr-1" /> {t("profile.enhanced")}
                   </Badge>
                 )}
               </div>
 
+              {!isOwnProfile && user && (
+                <Button
+                  onClick={toggleFollow}
+                  disabled={followBusy}
+                  variant={users.isFollowing ? "outline" : "default"}
+                  className="flex items-center gap-2"
+                >
+                  {users.isFollowing ? <UserCheck className="w-4 h-4" /> : <UserPlus className="w-4 h-4" />}
+                  {users.isFollowing ? t("feed.following") : t("feed.follow")}
+                </Button>
+              )}
               {isOwnProfile && (
                 <Dialog open={isEditing} onOpenChange={setIsEditing}>
                   <DialogTrigger asChild>
@@ -277,39 +326,57 @@ const UserProfilePage = () => {
                       className="flex items-center gap-2 bg-transparent"
                     >
                       <Edit className="w-4 h-4" />
-                      Edit Profile
+                      {t("profile.edit")}
                     </Button>
                   </DialogTrigger>
                   <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto bg-white text-gray-900">
                     <DialogHeader>
-                      <DialogTitle>Edit Profile</DialogTitle>
+                      <DialogTitle>{t("profile.edit")}</DialogTitle>
                     </DialogHeader>
                     <div className="space-y-6 py-4">
+                      {!users.profileBonusAwarded && (
+                        <p className="text-sm rounded bg-amber-50 border border-amber-200 text-amber-900 px-3 py-2">
+                          {t("profile.bonusHint")}
+                        </p>
+                      )}
                       <div className="space-y-4">
-                        <h3 className="text-lg font-semibold">Basic Information</h3>
+                        <h3 className="text-lg font-semibold">{t("profile.basicInfo")}</h3>
                         <div>
-                          <Label htmlFor="name">Display Name</Label>
+                          <Label htmlFor="name">{t("signup.displayName")}</Label>
                           <Input
                             id="name"
                             value={editForm.name}
                             onChange={(e) =>
                               setEditForm({ ...editForm, name: e.target.value })
                             }
-                            placeholder="Your display name"
+                            placeholder={t("signup.displayNamePlaceholder")}
                           />
+                        </div>
+                        <div>
+                          <Label htmlFor="phone">{t("profile.mobile")}</Label>
+                          <Input
+                            id="phone"
+                            type="tel"
+                            value={editForm.phone}
+                            onChange={(e) =>
+                              setEditForm({ ...editForm, phone: e.target.value })
+                            }
+                            placeholder="9876543210"
+                          />
+                          <p className="text-xs text-gray-500 mt-1">{t("profile.mobileHelp")}</p>
                         </div>
                       </div>
                       <div className="space-y-4">
-                        <h3 className="text-lg font-semibold">About</h3>
+                        <h3 className="text-lg font-semibold">{t("profile.about")}</h3>
                         <div>
-                          <Label htmlFor="about">About Me</Label>
+                          <Label htmlFor="about">{t("profile.aboutMe")}</Label>
                           <Textarea
                             id="about"
                             value={editForm.about}
                             onChange={(e) =>
                               setEditForm({ ...editForm, about: e.target.value })
                             }
-                            placeholder="Tell us about yourself..."
+                            placeholder={t("profile.aboutPlaceholder")}
                             className="min-h-32"
                           />
                         </div>
@@ -317,14 +384,14 @@ const UserProfilePage = () => {
 
                       <div className="space-y-4">
                         <h3 className="text-lg font-semibold">
-                          Skills & Technologies
+                          {t("profile.skills")}
                         </h3>
                         <div className="space-y-3">
                           <div className="flex gap-2">
                             <Input
                               value={newTag}
                               onChange={(e) => setNewTag(e.target.value)}
-                              placeholder="Add a skill or technology"
+                              placeholder={t("profile.addSkill")}
                               onKeyPress={(e) =>
                                 e.key === "Enter" && handleAddTag()
                               }
@@ -366,13 +433,13 @@ const UserProfilePage = () => {
                           variant="outline"
                           onClick={() => setIsEditing(false)}
                         >
-                          Cancel
+                          {t("common.cancel")}
                         </Button>
                         <Button
                           onClick={handleSaveProfile}
                           className="bg-blue-600 hover:bg-blue-700"
                         >
-                          Save Changes
+                          {t("profile.saveChanges")}
                         </Button>
                       </div>
                     </div>
@@ -384,12 +451,19 @@ const UserProfilePage = () => {
             <div className="flex flex-wrap items-center gap-4 text-sm text-gray-600">
               <div className="flex items-center">
                 <Calendar className="w-4 h-4 mr-1" />
-                Member since{" "}
-                {new Date(users.joinDate).toISOString().split("T")[0]}
+                {t("profile.memberSince", { date: formatDate(users.joinDate) })}
               </div>
+              <a href="#reputation" className="flex items-center gap-1 font-semibold text-amber-700">
+                <Trophy className="w-4 h-4" />
+                {t("profile.reputationCount", { count: users.reputation ?? 0 })}
+              </a>
+              <span>
+                <strong>{users.followersCount ?? 0}</strong> {t("profile.followers")} ·{" "}
+                <strong>{users.followingCount ?? 0}</strong> {t("profile.following")}
+              </span>
               {profilePlan !== "free" && (
                 <span className="text-xs px-2 py-0.5 rounded bg-green-50 text-green-700 border border-green-200">
-                  {profilePlan.toUpperCase()} MEMBER
+                  {t("profile.planMember", { plan: profilePlan.toUpperCase() })}
                 </span>
               )}
             </div>
@@ -404,13 +478,13 @@ const UserProfilePage = () => {
                 <div>
                   <CardTitle className="flex items-center gap-2 text-lg">
                     <CreditCard className="w-5 h-5 text-orange-600" />
-                    Subscription & Membership Dashboard
+                    {t("sub.dashboard")}
                   </CardTitle>
                 </div>
                 <div className="flex gap-2">
                   <Link href="/pricing">
                     <Button className="bg-orange-600 hover:bg-orange-700 text-white">
-                      {profilePlan === "free" ? "Upgrade Plan" : "Change Plan"}
+                      {profilePlan === "free" ? t("sub.upgrade") : t("sub.change")}
                     </Button>
                   </Link>
                   {subscriptionStatus === "active" && profilePlan !== "free" && (
@@ -420,7 +494,7 @@ const UserProfilePage = () => {
                       onClick={handleCancelSubscription}
                       className="text-red-600 border-red-300 hover:bg-red-50"
                     >
-                      {cancelling ? "Cancelling..." : "Cancel Subscription"}
+                      {cancelling ? t("sub.cancelling") : t("sub.cancel")}
                     </Button>
                   )}
                 </div>
@@ -429,7 +503,7 @@ const UserProfilePage = () => {
               <CardContent className="space-y-5">
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                   <div className="p-3.5 rounded-lg bg-gray-50 border">
-                    <p className="text-xs text-gray-500">Active Plan</p>
+                    <p className="text-xs text-gray-500">{t("sub.activePlan")}</p>
                     <div className="flex items-center gap-2 mt-1">
                       <span className="text-lg font-bold">
                         {activePlanObj?.name || "Free"}
@@ -437,12 +511,12 @@ const UserProfilePage = () => {
                       <PlanBadge plan={profilePlan} size="sm" />
                     </div>
                     <p className="text-xs text-gray-600 mt-1">
-                      ₹{activePlanObj?.priceInr ?? 0}/month
+                      {t("sub.perMonth", { price: activePlanObj?.priceInr ?? 0 })}
                     </p>
                   </div>
 
                   <div className="p-3.5 rounded-lg bg-gray-50 border">
-                    <p className="text-xs text-gray-500">Subscription Status</p>
+                    <p className="text-xs text-gray-500">{t("sub.status")}</p>
                     <p className="text-lg font-bold capitalize mt-1">
                       <span
                         className={
@@ -453,40 +527,40 @@ const UserProfilePage = () => {
                             : "text-gray-700"
                         }
                       >
-                        {subscriptionStatus}
+                        {t(`sub.statusValue.${subscriptionStatus}`)}
                       </span>
                     </p>
                     <p className="text-xs text-gray-600 mt-1">
-                      Renewal:{" "}
+                      {t("sub.renewal")}:{" "}
                       {subData.subscription?.renewalDate
                         ? new Date(
                             subData.subscription.renewalDate
                           ).toLocaleDateString()
-                        : "N/A"}
+                        : t("common.na")}
                     </p>
                   </div>
 
                   <div className="p-3.5 rounded-lg bg-gray-50 border">
-                    <p className="text-xs text-gray-500">Questions Asked Today</p>
+                    <p className="text-xs text-gray-500">{t("sub.questionsToday")}</p>
                     <p className="text-lg font-bold mt-1">
                       {subData.dailyUsage?.usedToday ?? 0} /{" "}
-                      {subData.dailyUsage?.limit ?? "Unlimited"}
+                      {subData.dailyUsage?.limit ?? t("common.unlimited")}
                     </p>
                     <p className="text-xs text-gray-600 mt-1">
-                      Resets daily at midnight
+                      {t("sub.resets")}
                     </p>
                   </div>
 
                   <div className="p-3.5 rounded-lg bg-gray-50 border">
-                    <p className="text-xs text-gray-500">Saved Bookmarks</p>
+                    <p className="text-xs text-gray-500">{t("sub.savedBookmarks")}</p>
                     <p className="text-lg font-bold mt-1">
                       {subData.bookmarkUsage?.count ?? 0} /{" "}
-                      {subData.bookmarkUsage?.limit ?? "Unlimited"}
+                      {subData.bookmarkUsage?.limit ?? t("common.unlimited")}
                     </p>
                     <p className="text-xs text-gray-600 mt-1">
                       {activePlanObj?.advancedSearch
-                        ? "Advanced search enabled"
-                        : "Basic search only"}
+                        ? t("sub.advancedOn")
+                        : t("sub.basicOnly")}
                     </p>
                   </div>
                 </div>
@@ -497,13 +571,13 @@ const UserProfilePage = () => {
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               <Card>
                 <CardHeader>
-                  <CardTitle className="text-base">Billing Details</CardTitle>
+                  <CardTitle className="text-base">{t("billing.title")}</CardTitle>
                 </CardHeader>
                 <CardContent>
                   <form onSubmit={handleSaveBilling} className="space-y-3">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
-                        <Label>Full Name</Label>
+                        <Label>{t("billing.fullName")}</Label>
                         <Input
                           value={billingForm.fullName}
                           onChange={(e) =>
@@ -515,7 +589,7 @@ const UserProfilePage = () => {
                         />
                       </div>
                       <div>
-                        <Label>Billing Email</Label>
+                        <Label>{t("billing.email")}</Label>
                         <Input
                           type="email"
                           value={billingForm.email}
@@ -528,7 +602,7 @@ const UserProfilePage = () => {
                         />
                       </div>
                       <div>
-                        <Label>Phone</Label>
+                        <Label>{t("signup.phone")}</Label>
                         <Input
                           value={billingForm.phone}
                           onChange={(e) =>
@@ -553,7 +627,7 @@ const UserProfilePage = () => {
                       </div>
                     </div>
                     <div>
-                      <Label>Address</Label>
+                      <Label>{t("billing.address")}</Label>
                       <Input
                         value={billingForm.address}
                         onChange={(e) =>
@@ -566,7 +640,7 @@ const UserProfilePage = () => {
                     </div>
                     <div className="grid grid-cols-3 gap-3">
                       <div>
-                        <Label>City</Label>
+                        <Label>{t("billing.city")}</Label>
                         <Input
                           value={billingForm.city}
                           onChange={(e) =>
@@ -578,7 +652,7 @@ const UserProfilePage = () => {
                         />
                       </div>
                       <div>
-                        <Label>State</Label>
+                        <Label>{t("billing.state")}</Label>
                         <Input
                           value={billingForm.state}
                           onChange={(e) =>
@@ -590,7 +664,7 @@ const UserProfilePage = () => {
                         />
                       </div>
                       <div>
-                        <Label>PIN Code</Label>
+                        <Label>{t("billing.pin")}</Label>
                         <Input
                           value={billingForm.postalCode}
                           onChange={(e) =>
@@ -607,7 +681,7 @@ const UserProfilePage = () => {
                       disabled={savingBilling}
                       className="bg-blue-600 hover:bg-blue-700 text-white"
                     >
-                      {savingBilling ? "Saving..." : "Save Billing Details"}
+                      {savingBilling ? t("common.saving") : t("billing.save")}
                     </Button>
                   </form>
                 </CardContent>
@@ -616,18 +690,18 @@ const UserProfilePage = () => {
               <Card>
                 <CardHeader>
                   <CardTitle className="text-base">
-                    Payment History & Invoices
+                    {t("billing.history")}
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
                   {!subData.payments || subData.payments.length === 0 ? (
                     <p className="text-sm text-gray-500">
-                      No payments yet.{" "}
+                      {t("billing.noPayments")}{" "}
                       <Link
                         href="/pricing"
                         className="text-orange-600 hover:underline"
                       >
-                        Explore plans
+                        {t("billing.explore")}
                       </Link>
                     </p>
                   ) : (
@@ -639,11 +713,11 @@ const UserProfilePage = () => {
                         >
                           <div>
                             <div className="font-semibold text-gray-900">
-                              {p.planName} Plan — ₹{p.amount}
+                              {t("billing.planLine", { plan: p.planName, amount: p.amount })}
                             </div>
                             <div className="text-xs text-gray-500">
                               {p.invoiceNumber} •{" "}
-                              {new Date(p.paidAt).toLocaleDateString()} •{" "}
+                              {formatDate(p.paidAt)} •{" "}
                               {p.paymentId}
                             </div>
                             {p.emailPreviewUrl && (
@@ -653,7 +727,7 @@ const UserProfilePage = () => {
                                 rel="noreferrer"
                                 className="text-xs text-blue-600 hover:underline inline-flex items-center gap-1 mt-1"
                               >
-                                Email receipt preview{" "}
+                                {t("billing.emailPreview")}{" "}
                                 <ExternalLink className="w-3 h-3" />
                               </a>
                             )}
@@ -664,7 +738,7 @@ const UserProfilePage = () => {
                             onClick={() => downloadInvoicePdf(p.invoiceNumber)}
                             className="shrink-0 flex items-center gap-1"
                           >
-                            <Download className="w-3.5 h-3.5" /> Invoice PDF
+                            <Download className="w-3.5 h-3.5" /> {t("billing.invoicePdf")}
                           </Button>
                         </div>
                       ))}
@@ -680,13 +754,13 @@ const UserProfilePage = () => {
                 <CardHeader>
                   <CardTitle className="text-base flex items-center gap-2">
                     <Bookmark className="w-4 h-4 text-yellow-600" />
-                    Saved Bookmarks ({bookmarks.length})
+                    {t("sub.savedBookmarks")} ({bookmarks.length})
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
                   {bookmarks.length === 0 ? (
                     <p className="text-sm text-gray-500">
-                      No bookmarked questions yet.
+                      {t("profile.noBookmarks")}
                     </p>
                   ) : (
                     <ul className="space-y-2 text-sm">
@@ -709,20 +783,16 @@ const UserProfilePage = () => {
                 <CardHeader>
                   <CardTitle className="text-base flex items-center gap-2">
                     <Headphones className="w-4 h-4 text-purple-600" />
-                    Priority Customer Support
+                    {t("support.title")}
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
                   {!activePlanObj?.prioritySupport ? (
                     <div className="text-sm text-gray-600 space-y-2">
-                      <p>
-                        Priority support is available on{" "}
-                        <strong>Silver (₹299/mo)</strong> and{" "}
-                        <strong>Gold (₹999/mo)</strong> plans.
-                      </p>
+                      <p>{t("support.availability")}</p>
                       <Link href="/pricing">
                         <Button size="sm" variant="outline">
-                          Unlock Priority Support
+                          {t("support.unlock")}
                         </Button>
                       </Link>
                     </div>
@@ -730,7 +800,7 @@ const UserProfilePage = () => {
                     <div className="space-y-4">
                       <form onSubmit={handleSupportSubmit} className="space-y-2">
                         <Input
-                          placeholder="Subject"
+                          placeholder={t("support.subject")}
                           value={supportForm.subject}
                           onChange={(e) =>
                             setSupportForm({
@@ -740,7 +810,7 @@ const UserProfilePage = () => {
                           }
                         />
                         <Textarea
-                          placeholder="Describe how our priority support team can help..."
+                          placeholder={t("support.messagePlaceholder")}
                           value={supportForm.message}
                           onChange={(e) =>
                             setSupportForm({
@@ -756,8 +826,8 @@ const UserProfilePage = () => {
                           className="bg-purple-600 hover:bg-purple-700 text-white"
                         >
                           {submittingTicket
-                            ? "Sending..."
-                            : "Submit Priority Ticket"}
+                            ? t("common.sending")
+                            : t("support.submit")}
                         </Button>
                       </form>
                       {tickets.length > 0 && (
@@ -781,21 +851,32 @@ const UserProfilePage = () => {
           </div>
         )}
 
+        {/* Reputation (public) */}
+        <ReputationPanel userId={String(users._id)} refreshKey={repRefresh} />
+
+        {/* Security & transfers (owner only) */}
+        {isOwnProfile && (
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+            <SessionsPanel />
+            <TransferPanel onTransferred={() => setRepRefresh((n) => n + 1)} />
+          </div>
+        )}
+
         {/* About & Top Tags */}
         <div className="grid grid-cols-1 gap-6">
           <Card>
             <CardHeader>
-              <CardTitle>About</CardTitle>
+              <CardTitle>{t("profile.about")}</CardTitle>
             </CardHeader>
             <CardContent>
               <p className="text-gray-700 leading-relaxed whitespace-pre-line">
-                {users.about || "No bio added yet."}
+                {users.about || t("profile.noBio")}
               </p>
             </CardContent>
           </Card>
           <Card>
             <CardHeader>
-              <CardTitle>Top Tags</CardTitle>
+              <CardTitle>{t("profile.topTags")}</CardTitle>
             </CardHeader>
             <CardContent>
               <div className="flex flex-wrap gap-2">

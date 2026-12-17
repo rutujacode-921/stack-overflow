@@ -4,11 +4,13 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import Mainlayout from "@/layout/Mainlayout";
 import axiosInstance from "@/lib/axiosinstance";
-import { Calendar, Crown, Search, Sparkles } from "lucide-react";
+import { useI18n } from "@/lib/i18n";
+import { Calendar, Crown, Search, Sparkles, Trophy } from "lucide-react";
 import Link from "next/link";
 import React, { useEffect, useState } from "react";
 
 const UsersPage = () => {
+  const { t } = useI18n();
   const [users, setusers] = useState<any[]>([]);
   const [query, setQuery] = useState("");
   const [loading, setloading] = useState(true);
@@ -42,13 +44,13 @@ const UsersPage = () => {
   return (
     <Mainlayout>
       <div className="max-w-6xl">
-        <h1 className="text-xl lg:text-2xl font-semibold mb-6">Users</h1>
+        <h1 className="text-xl lg:text-2xl font-semibold mb-6">{t("nav.users")}</h1>
 
         <div className="mb-6">
           <div className="relative max-w-md">
             <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-4 h-4" />
             <Input
-              placeholder="Filter by user"
+              placeholder={t("users.filter")}
               className="pl-10"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
@@ -57,7 +59,7 @@ const UsersPage = () => {
         </div>
 
         {filtered.length === 0 ? (
-          <div className="text-center text-gray-500 mt-4">No users found.</div>
+          <div className="text-center text-gray-500 mt-4">{t("users.none")}</div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
             {filtered.map((user: any) => {
@@ -79,11 +81,11 @@ const UsersPage = () => {
                       <div className="mb-2">
                         {isGold ? (
                           <Badge className="bg-yellow-400 text-gray-900 text-[10px]">
-                            <Crown className="w-3 h-3 mr-1" /> Featured Member
+                            <Crown className="w-3 h-3 mr-1" /> {t("users.featured")}
                           </Badge>
                         ) : (
                           <Badge className="bg-slate-600 text-white text-[10px]">
-                            <Sparkles className="w-3 h-3 mr-1" /> Enhanced Profile
+                            <Sparkles className="w-3 h-3 mr-1" /> {t("profile.enhanced")}
                           </Badge>
                         )}
                       </div>
@@ -106,14 +108,20 @@ const UsersPage = () => {
                           <PlanBadge plan={plan} size="sm" />
                         </div>
                         <p className="text-sm text-gray-600 truncate">
-                          @{user.name}
+                          @{String(user.name).replace(/\s+/g, "")}
                         </p>
                       </div>
                     </div>
 
-                    <div className="flex items-center text-sm text-gray-600">
-                      <Calendar className="w-4 h-4 mr-1" />
-                      <span>Joined {new Date(user.joinDate).getFullYear()}</span>
+                    <div className="flex items-center justify-between text-sm text-gray-600">
+                      <span className="flex items-center">
+                        <Calendar className="w-4 h-4 mr-1" />
+                        {t("users.joined", { year: new Date(user.joinDate).getFullYear() })}
+                      </span>
+                      <span className="flex items-center gap-1 font-semibold text-amber-700">
+                        <Trophy className="w-3.5 h-3.5" />
+                        {user.reputation ?? 0}
+                      </span>
                     </div>
                   </div>
                 </Link>

@@ -19,6 +19,7 @@ import { Label } from "@/components/ui/label";
 import Mainlayout from "@/layout/Mainlayout";
 import { useAuth } from "@/lib/AuthContext";
 import axiosInstance from "@/lib/axiosinstance";
+import { useI18n } from "@/lib/i18n";
 import {
   Check,
   CreditCard,
@@ -67,6 +68,18 @@ export async function downloadInvoicePdf(invoiceNumber: string) {
 export default function PricingPage() {
   const router = useRouter();
   const { user, persistUser } = useAuth();
+  const { t, formatDate } = useI18n();
+  // Plan copy comes from the server in English; translate it by plan id.
+  const planText = (plan: any, field: "description", fallback: string) => {
+    const key = `plan.${plan.id}.${field}`;
+    const v = t(key);
+    return v === key ? fallback : v;
+  };
+  const featureText = (plan: any, i: number, fallback: string) => {
+    const key = `plan.${plan.id}.f${i}`;
+    const v = t(key);
+    return v === key ? fallback : v;
+  };
   const [plans, setPlans] = useState<any[]>([]);
   const [activePlanId, setActivePlanId] = useState<string>("free");
   const [loading, setLoading] = useState(true);
@@ -120,7 +133,7 @@ export default function PricingPage() {
 
   const handleSelectPlan = (plan: any) => {
     if (!user) {
-      toast.info("Please log in to upgrade your membership");
+      toast.info(t("pricing.loginToUpgrade"));
       router.push("/auth");
       return;
     }
@@ -143,9 +156,9 @@ export default function PricingPage() {
       setTestCheckoutData(null);
       setBillingModalOpen(false);
       setReceiptModal(verifyRes.data);
-      toast.success(verifyRes.data?.message || "Subscription activated!");
+      toast.success(verifyRes.data?.message || t("pricing.activated"));
     } catch (err: any) {
-      toast.error(err.response?.data?.message || "Payment verification failed");
+      toast.error(err.response?.data?.message || t("pricing.verifyFailed"));
     } finally {
       setProcessing(false);
     }
@@ -155,7 +168,7 @@ export default function PricingPage() {
     e.preventDefault();
     if (!selectedPlan) return;
     if (!billing.fullName.trim() || !billing.email.trim()) {
-      toast.error("Billing name and email are required");
+      toast.error(t("pricing.billingRequired"));
       return;
     }
 
@@ -170,7 +183,7 @@ export default function PricingPage() {
       if (order.gateway === "razorpay") {
         const loaded = await loadRazorpayScript();
         if (!loaded || !window.Razorpay) {
-          toast.error("Failed to load Razorpay Checkout SDK");
+          toast.error(t("pricing.sdkFailed"));
           setProcessing(false);
           return;
         }
@@ -200,7 +213,7 @@ export default function PricingPage() {
         setProcessing(false);
       }
     } catch (err: any) {
-      toast.error(err.response?.data?.message || "Could not start checkout");
+      toast.error(err.response?.data?.message || t("pricing.checkoutFailed"));
       setProcessing(false);
     }
   };
@@ -210,14 +223,13 @@ export default function PricingPage() {
       <div className="max-w-6xl mx-auto">
         <div className="mb-8 text-center">
           <Badge className="bg-orange-100 text-orange-800 mb-3">
-            <Sparkles className="w-3.5 h-3.5 mr-1" /> Premium Membership
+            <Sparkles className="w-3.5 h-3.5 mr-1" /> {t("pricing.badge")}
           </Badge>
           <h1 className="text-2xl lg:text-3xl font-bold text-gray-900">
-            Upgrade Your Code-Quest Plan
+            {t("pricing.title")}
           </h1>
           <p className="text-gray-600 mt-2 max-w-2xl mx-auto text-sm lg:text-base">
-            Unlock higher daily question limits, advanced search filters,
-            unlimited bookmarks, priority support, and Gold VIP community access.
+            {t("pricing.subtitle")}
           </p>
         </div>
 
@@ -244,31 +256,31 @@ export default function PricingPage() {
                   <CardHeader>
                     <div className="flex items-center justify-between mb-2">
                       <CardTitle className="text-lg font-bold">
-                        {plan.name}
+                        {t(`plan.${plan.id}.name`)}
                       </CardTitle>
                       {plan.badge ? (
                         <PlanBadge plan={plan.badge} size="sm" />
                       ) : (
-                        <Badge variant="secondary">Starter</Badge>
+                        <Badge variant="secondary">{t("pricing.starter")}</Badge>
                       )}
                     </div>
                     <div className="flex items-baseline gap-1">
                       <span className="text-3xl font-bold text-gray-900">
                         ₹{plan.priceInr}
                       </span>
-                      <span className="text-sm text-gray-500">/month</span>
+                      <span className="text-sm text-gray-500">{t("pricing.perMonthSuffix")}</span>
                     </div>
                     <CardDescription className="pt-1 text-xs">
-                      {plan.description}
+                      {planText(plan, "description", plan.description)}
                     </CardDescription>
                   </CardHeader>
 
                   <CardContent className="flex-1 flex flex-col justify-between gap-6">
                     <ul className="space-y-2.5 text-sm text-gray-700">
-                      {plan.features.map((feat: string) => (
+                      {plan.features.map((feat: string, i: number) => (
                         <li key={feat} className="flex items-start gap-2">
                           <Check className="w-4 h-4 text-green-600 shrink-0 mt-0.5" />
-                          <span>{feat}</span>
+                          <span>{featureText(plan, i, feat)}</span>
                         </li>
                       ))}
                     </ul>
@@ -285,10 +297,10 @@ export default function PricingPage() {
                       }`}
                     >
                       {isCurrent
-                        ? "Current Plan"
+                        ? t("pricing.current")
                         : plan.id === "free"
-                        ? "Default Plan"
-                        : `Upgrade to ${plan.name}`}
+                        ? t("pricing.default")
+                        : t("pricing.upgradeTo", { plan: t(`plan.${plan.id}.name`) })}
                     </Button>
                   </CardContent>
                 </Card>
@@ -302,14 +314,16 @@ export default function PricingPage() {
           <DialogContent className="max-w-lg bg-white text-gray-900">
             <DialogHeader>
               <DialogTitle>
-                Billing Details — {selectedPlan?.name} Plan (₹
-                {selectedPlan?.priceInr}/month)
+                {t("pricing.billingTitle", {
+                  plan: selectedPlan ? t(`plan.${selectedPlan.id}.name`) : "",
+                  price: selectedPlan?.priceInr,
+                })}
               </DialogTitle>
             </DialogHeader>
             <form onSubmit={handleStartCheckout} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <Label htmlFor="fullName">Full Name *</Label>
+                  <Label htmlFor="fullName">{t("billing.fullName")} *</Label>
                   <Input
                     id="fullName"
                     required
@@ -320,7 +334,7 @@ export default function PricingPage() {
                   />
                 </div>
                 <div>
-                  <Label htmlFor="billingEmail">Billing Email *</Label>
+                  <Label htmlFor="billingEmail">{t("billing.email")} *</Label>
                   <Input
                     id="billingEmail"
                     type="email"
@@ -332,7 +346,7 @@ export default function PricingPage() {
                   />
                 </div>
                 <div>
-                  <Label htmlFor="phone">Phone</Label>
+                  <Label htmlFor="phone">{t("signup.phone")}</Label>
                   <Input
                     id="phone"
                     placeholder="+91 9876543210"
@@ -343,7 +357,7 @@ export default function PricingPage() {
                   />
                 </div>
                 <div>
-                  <Label htmlFor="gstin">GSTIN (Optional)</Label>
+                  <Label htmlFor="gstin">GSTIN ({t("common.optional")})</Label>
                   <Input
                     id="gstin"
                     placeholder="22AAAAA0000A1Z5"
@@ -355,10 +369,10 @@ export default function PricingPage() {
                 </div>
               </div>
               <div>
-                <Label htmlFor="address">Address</Label>
+                <Label htmlFor="address">{t("billing.address")}</Label>
                 <Input
                   id="address"
-                  placeholder="Street, Apartment / Suite"
+                  placeholder={t("billing.addressPlaceholder")}
                   value={billing.address}
                   onChange={(e) =>
                     setBilling({ ...billing, address: e.target.value })
@@ -367,7 +381,7 @@ export default function PricingPage() {
               </div>
               <div className="grid grid-cols-3 gap-3">
                 <div>
-                  <Label htmlFor="city">City</Label>
+                  <Label htmlFor="city">{t("billing.city")}</Label>
                   <Input
                     id="city"
                     value={billing.city}
@@ -377,7 +391,7 @@ export default function PricingPage() {
                   />
                 </div>
                 <div>
-                  <Label htmlFor="state">State</Label>
+                  <Label htmlFor="state">{t("billing.state")}</Label>
                   <Input
                     id="state"
                     value={billing.state}
@@ -387,7 +401,7 @@ export default function PricingPage() {
                   />
                 </div>
                 <div>
-                  <Label htmlFor="postalCode">PIN Code</Label>
+                  <Label htmlFor="postalCode">{t("billing.pin")}</Label>
                   <Input
                     id="postalCode"
                     value={billing.postalCode}
@@ -403,7 +417,7 @@ export default function PricingPage() {
                   variant="outline"
                   onClick={() => setBillingModalOpen(false)}
                 >
-                  Cancel
+                  {t("common.cancel")}
                 </Button>
                 <Button
                   type="submit"
@@ -411,8 +425,8 @@ export default function PricingPage() {
                   className="bg-orange-600 hover:bg-orange-700 text-white"
                 >
                   {processing
-                    ? "Preparing Order..."
-                    : `Proceed to Pay ₹${selectedPlan?.priceInr}`}
+                    ? t("pricing.preparing")
+                    : t("pricing.proceed", { price: selectedPlan?.priceInr })}
                 </Button>
               </div>
             </form>
@@ -428,7 +442,7 @@ export default function PricingPage() {
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2">
                 <CreditCard className="w-5 h-5 text-blue-600" />
-                Razorpay Test Checkout
+                {t("pricing.testCheckout")}
               </DialogTitle>
             </DialogHeader>
             {testCheckoutData && (
@@ -436,24 +450,20 @@ export default function PricingPage() {
                 <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
                   <div className="flex justify-between items-center">
                     <span className="text-sm text-blue-900 font-medium">
-                      {testCheckoutData.plan.name} Plan (Monthly)
+                      {t("pricing.monthlyPlan", { plan: t(`plan.${testCheckoutData.plan.id}.name`) })}
                     </span>
                     <span className="text-xl font-bold text-blue-900">
                       ₹{testCheckoutData.amountInr}
                     </span>
                   </div>
                   <p className="text-xs text-blue-700 mt-1">
-                    Order ID: {testCheckoutData.orderId}
+                    {t("pricing.orderId")}: {testCheckoutData.orderId}
                   </p>
                 </div>
 
                 <div className="text-xs text-gray-600 flex items-center gap-1.5">
                   <ShieldCheck className="w-4 h-4 text-green-600" />
-                  <span>
-                    Test Mode Checkout (add <code>RAZORPAY_KEY_ID</code> &{" "}
-                    <code>RAZORPAY_KEY_SECRET</code> in <code>server/.env</code>{" "}
-                    for live Razorpay)
-                  </span>
+                  <span>{t("pricing.testMode")}</span>
                 </div>
 
                 <div className="flex justify-end gap-2">
@@ -461,7 +471,7 @@ export default function PricingPage() {
                     variant="outline"
                     onClick={() => setTestCheckoutData(null)}
                   >
-                    Cancel
+                    {t("common.cancel")}
                   </Button>
                   <Button
                     disabled={processing}
@@ -475,8 +485,8 @@ export default function PricingPage() {
                     }
                   >
                     {processing
-                      ? "Activating..."
-                      : `Simulate Successful Payment ₹${testCheckoutData.amountInr}`}
+                      ? t("pricing.activating")
+                      : t("pricing.simulate", { price: testCheckoutData.amountInr })}
                   </Button>
                 </div>
               </div>
@@ -492,7 +502,7 @@ export default function PricingPage() {
           <DialogContent className="max-w-md bg-white text-gray-900">
             <DialogHeader>
               <DialogTitle className="text-green-700">
-                Membership Activated!
+                {t("pricing.activatedTitle")}
               </DialogTitle>
             </DialogHeader>
             {receiptModal && (
@@ -500,23 +510,24 @@ export default function PricingPage() {
                 <p className="text-gray-700">{receiptModal.message}</p>
                 <div className="bg-gray-50 border rounded-lg p-3 space-y-1.5">
                   <p>
-                    <strong>Invoice #:</strong>{" "}
+                    <strong>{t("pricing.invoiceNo")}:</strong>{" "}
                     {receiptModal.payment?.invoiceNumber}
                   </p>
                   <p>
-                    <strong>Plan:</strong> {receiptModal.payment?.planName} (₹
-                    {receiptModal.payment?.amount}/month)
+                    <strong>{t("pricing.plan")}:</strong>{" "}
+                    {t("billing.planLine", {
+                      plan: receiptModal.payment?.planName,
+                      amount: receiptModal.payment?.amount,
+                    })}
                   </p>
                   <p>
-                    <strong>Renewal Date:</strong>{" "}
+                    <strong>{t("pricing.renewalDate")}:</strong>{" "}
                     {receiptModal.subscription?.renewalDate
-                      ? new Date(
-                          receiptModal.subscription.renewalDate
-                        ).toLocaleDateString()
+                      ? formatDate(receiptModal.subscription.renewalDate)
                       : "-"}
                   </p>
                   <p>
-                    <strong>Confirmation Email:</strong>{" "}
+                    <strong>{t("pricing.confirmationEmail")}:</strong>{" "}
                     {receiptModal.payment?.emailStatus}
                   </p>
                   {receiptModal.payment?.emailPreviewUrl && (
@@ -526,7 +537,7 @@ export default function PricingPage() {
                       rel="noreferrer"
                       className="inline-flex items-center gap-1 text-blue-600 hover:underline"
                     >
-                      View Email Preview <ExternalLink className="w-3.5 h-3.5" />
+                      {t("billing.emailPreview")} <ExternalLink className="w-3.5 h-3.5" />
                     </a>
                   )}
                 </div>
@@ -539,7 +550,7 @@ export default function PricingPage() {
                     }
                     className="flex items-center gap-1.5"
                   >
-                    <Download className="w-4 h-4" /> Download Invoice
+                    <Download className="w-4 h-4" /> {t("billing.invoicePdf")}
                   </Button>
                   <Button
                     className="bg-orange-600 hover:bg-orange-700 text-white"
@@ -548,7 +559,7 @@ export default function PricingPage() {
                       router.push(`/users/${user?._id}`);
                     }}
                   >
-                    Go to Profile Dashboard
+                    {t("pricing.goToProfile")}
                   </Button>
                 </div>
               </div>
