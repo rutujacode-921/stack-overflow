@@ -7,11 +7,32 @@ import questionroute from "./routes/question.js";
 import answerroutes from "./routes/answer.js";
 import subscriptionroutes from "./routes/subscription.js";
 import featureroutes from "./routes/features.js";
+import feedroutes from "./routes/feed.js";
+import notificationroutes from "./routes/notifications.js";
+import reputationroutes from "./routes/reputation.js";
+import adminroutes from "./routes/admin.js";
+import { UPLOAD_DIR } from "./controller/feed.js";
 const app = express();
 dotenv.config();
+// Honour X-Forwarded-For only when deployed behind a known proxy.
+if (process.env.TRUST_PROXY) app.set("trust proxy", process.env.TRUST_PROXY);
 app.use(express.json({ limit: "30mb", extended: true }));
 app.use(express.urlencoded({ limit: "30mb", extended: true }));
 app.use(cors());
+// Uploaded feed images: immutable random file names, never sniffed as HTML/JS.
+app.use(
+  "/uploads/feed",
+  express.static(UPLOAD_DIR, {
+    maxAge: "30d",
+    immutable: true,
+    fallthrough: false,
+    setHeaders: (res) => {
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Content-Security-Policy", "default-src 'none'");
+      res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+    },
+  })
+);
 app.get("/", (req, res) => {
   res.send("Stackoverflow clone is running perfect");
 });
@@ -20,6 +41,10 @@ app.use("/question", questionroute);
 app.use("/answer", answerroutes);
 app.use("/subscription", subscriptionroutes);
 app.use("/features", featureroutes);
+app.use("/feed", feedroutes);
+app.use("/notifications", notificationroutes);
+app.use("/reputation", reputationroutes);
+app.use("/admin", adminroutes);
 const PORT = process.env.PORT || 5000;
 const databaseurl = process.env.MONGODB_URL;
 

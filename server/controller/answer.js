@@ -1,53 +1,149 @@
 import mongoose from "mongoose";
 import question from "../models/question.js";
+import { applyReputation } from "../services/reputation.js";
+
+const ANSWER_UPVOTE_MILESTONE = 5;
+
+const invalid = (...ids) => ids.some((id) => !mongoose.Types.ObjectId.isValid(String(id || "")));
 
 export const Askanswer = async (req, res) => {
   const { id: _id } = req.params;
-  if (!mongoose.Types.ObjectId.isValid(_id)) {
+  if (invalid(_id)) {
     return res.status(400).json({ message: "question unavailable" });
   }
-  const { noofanswer, answerbody, useranswered, userid } = req.body;
-  updatenoofanswer(_id, noofanswer);
-
+  const answerbody = String(req.body?.answerbody || "").trim();
+  if (!answerbody) return res.status(400).json({ message: "Answer cannot be empty" });
   try {
-    const updatequestion = await question.findByIdAndUpdate(_id, {
-      $addToSet: { answer: [{ answerbody, useranswered, userid }] },
+    const q = await question.findById(_id);
+    if (!q) return res.status(404).json({ message: "question unavailable" });
+    if (q.closed) {
+      return res.status(403).json({ message: "This question is closed and no longer accepts answers" });
+    }
+    q.answer.push({
+      answerbody,
+      useranswered: req.user.name,
+      userid: String(req.user._id),
     });
-    res.status(200).json({ data: updatequestion });
+    q.noofanswer = q.answer.length;
+    await q.save();
+    const created = q.answer[q.answer.length - 1];
+    await applyReputation(req.user._id, "answer_posted", {
+      refType: "answer",
+      refId: created._id,
+    });
+    return res.status(200).json({ data: q, answer: created });
   } catch (error) {
     console.log(error);
-    res.status(500).json("something went wrong..");
-    return;
+    return res.status(500).json({ message: "something went wrong.." });
   }
 };
-const updatenoofanswer = async (_id, noofanswer) => {
-  try {
-    await question.findByIdAndUpdate(_id, { $set: { noofanswer: noofanswer } });
-  } catch (error) {
-    console.log(error);
-  }
-};
+
 export const deleteanswer = async (req, res) => {
   const { id: _id } = req.params;
-  const { noofanswer, answerid } = req.body;
-  if (!mongoose.Types.ObjectId.isValid(_id)) {
-    return res.status(400).json({ message: "question unavailable" });
-  }
-  if (!mongoose.Types.ObjectId.isValid(answerid)) {
-    return res.status(400).json({ message: "answer unavailable" });
-  }
-  updatenoofanswer(_id, noofanswer);
+  const { answerid } = req.body || {};
+  if (invalid(_id)) return res.status(400).json({ message: "question unavailable" });
+  if (invalid(answerid)) return res.status(400).json({ message: "answer unavailable" });
   try {
+    const q = await question.findById(_id);
+    const ans = q?.answer.id(answerid);
+    if (!ans) return res.status(404).json({ message: "answer unavailable" });
+    if (String(ans.userid) !== String(req.user._id)) {
+      return res.status(403).json({ message: "You can only delete your own answers" });
+    }
     const updatequestion = await question.updateOne(
       { _id },
-      {
-        $pull: { answer: { _id: answerid } },
-      }
+      { $pull: { answer: { _id: answerid } }, $inc: { noofanswer: -1 } }
     );
-    res.status(200).json({ data: updatequestion });
+    await applyReputation(req.user._id, "answer_deleted", {
+      refType: "answer",
+      refId: answerid,
+    });
+    return res.status(200).json({ data: updatequestion });
   } catch (error) {
     console.log(error);
-    res.status(500).json("something went wrong..");
-    return;
+    return res.status(500).json({ message: "something went wrong.." });
+  }
+};
+
+/** Up/down vote an answer. Downvotes cost the author 2; 5 upvotes pay a one-time +5. */
+export const voteAnswer = async (req, res) => {
+  const { questionId, answerId } = req.params;
+  const { value } = req.body || {};
+  if (invalid(questionId, answerId)) return res.status(400).json({ message: "answer unavailable" });
+  if (!["upvote", "downvote"].includes(value)) return res.status(400).json({ message: "Invalid vote" });
+  try {
+    const q = await question.findById(questionId);
+    const ans = q?.answer.id(answerId);
+    if (!ans) return res.status(404).json({ message: "answer unavailable" });
+    const me = String(req.user._id);
+    if (String(ans.userid) === me) {
+      return res.status(400).json({ message: "You cannot vote on your own answer" });
+    }
+
+    const hadDown = ans.downvote.includes(me);
+    const hadUp = ans.upvote.includes(me);
+    ans.upvote = ans.upvote.filter((u) => u !== me);
+    ans.downvote = ans.downvote.filter((u) => u !== me);
+    if (value === "upvote" && !hadUp) ans.upvote.push(me);
+    if (value === "downvote" && !hadDown) ans.downvote.push(me);
+    const hasDown = ans.downvote.includes(me);
+
+    let awardMilestone = false;
+    if (!ans.upvoteBonusAwarded && ans.upvote.length >= ANSWER_UPVOTE_MILESTONE) {
+      ans.upvoteBonusAwarded = true;
+      awardMilestone = true;
+    }
+    await q.save();
+
+    const ref = { refType: "answer", refId: ans._id, actorId: req.user._id };
+    if (!hadDown && hasDown) await applyReputation(ans.userid, "downvote_received", ref);
+    if (hadDown && !hasDown) await applyReputation(ans.userid, "downvote_removed", ref);
+    if (awardMilestone) await applyReputation(ans.userid, "answer_upvote_milestone", ref);
+
+    return res.status(200).json({ data: q, answer: ans });
+  } catch (error) {
+    console.error("voteAnswer error:", error);
+    return res.status(500).json({ message: "Failed to vote" });
+  }
+};
+
+/** The question's author marks (or un-marks) the accepted answer: +10 / -10 to the answerer. */
+export const acceptAnswer = async (req, res) => {
+  const { questionId, answerId } = req.params;
+  if (invalid(questionId, answerId)) return res.status(400).json({ message: "answer unavailable" });
+  try {
+    const q = await question.findById(questionId);
+    const ans = q?.answer.id(answerId);
+    if (!ans) return res.status(404).json({ message: "answer unavailable" });
+    if (String(q.userid) !== String(req.user._id)) {
+      return res.status(403).json({ message: "Only the person who asked can accept an answer" });
+    }
+
+    const changes = [];
+    if (ans.accepted) {
+      ans.accepted = false;
+      changes.push([ans, "answer_unaccepted"]);
+    } else {
+      for (const other of q.answer) {
+        if (other.accepted) {
+          other.accepted = false;
+          changes.push([other, "answer_unaccepted"]);
+        }
+      }
+      ans.accepted = true;
+      changes.push([ans, "answer_accepted"]);
+    }
+    await q.save();
+
+    for (const [a, rule] of changes) {
+      // Accepting your own answer earns nothing (and so costs nothing to undo).
+      if (String(a.userid) !== String(q.userid)) {
+        await applyReputation(a.userid, rule, { refType: "answer", refId: a._id, actorId: req.user._id });
+      }
+    }
+    return res.status(200).json({ data: q });
+  } catch (error) {
+    console.error("acceptAnswer error:", error);
+    return res.status(500).json({ message: "Failed to update accepted answer" });
   }
 };

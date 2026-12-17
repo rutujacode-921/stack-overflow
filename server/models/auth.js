@@ -36,6 +36,18 @@ const subscriptionSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const trustedDeviceSchema = new mongoose.Schema(
+  {
+    deviceId: { type: String, required: true },
+    label: { type: String, default: "" },
+    addedAt: { type: Date, default: Date.now },
+    lastUsedAt: { type: Date, default: Date.now },
+  },
+  { _id: false }
+);
+
+export const SUPPORTED_LANGUAGES = ["en", "es", "hi", "pt", "zh", "fr"];
+
 const userschema = mongoose.Schema({
   name: { type: String, required: true },
   email: { type: String, required: true },
@@ -49,5 +61,28 @@ const userschema = mongoose.Schema({
   subscription: { type: subscriptionSchema, default: () => ({}) },
   billingDetails: { type: billingSchema, default: () => ({}) },
   bookmarks: [{ type: mongoose.Schema.Types.ObjectId, ref: "question" }],
+
+  // Access control & moderation
+  role: { type: String, enum: ["user", "admin"], default: "user" },
+  strikes: { type: Number, default: 0 },
+  suspendedUntil: { type: Date, default: null },
+  suspensionReason: { type: String, default: "" },
+
+  // Localisation
+  preferredLanguage: { type: String, enum: SUPPORTED_LANGUAGES, default: "en" },
+
+  // Login security
+  trustedDevices: { type: [trustedDeviceSchema], default: [] },
+
+  // Reputation
+  reputation: { type: Number, default: 0 },
+  profileBonusAwarded: { type: Boolean, default: false },
+  // Rolling per-calendar-day transfer counter, updated atomically with the balance.
+  transferDay: { type: String, default: "" },
+  transferredToday: { type: Number, default: 0 },
+
+  // Social graph counters (denormalised from the follow collection)
+  followersCount: { type: Number, default: 0 },
+  followingCount: { type: Number, default: 0 },
 });
 export default mongoose.model("user", userschema);
