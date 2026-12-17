@@ -2,9 +2,11 @@ import express from "express";
 import dotenv from "dotenv";
 import cors from "cors";
 import mongoose from "mongoose";
-import userroutes from "./routes/auth.js"
-import questionroute from "./routes/question.js"
-import answerroutes from "./routes/answer.js"
+import userroutes from "./routes/auth.js";
+import questionroute from "./routes/question.js";
+import answerroutes from "./routes/answer.js";
+import subscriptionroutes from "./routes/subscription.js";
+import featureroutes from "./routes/features.js";
 const app = express();
 dotenv.config();
 app.use(express.json({ limit: "30mb", extended: true }));
@@ -13,14 +15,16 @@ app.use(cors());
 app.get("/", (req, res) => {
   res.send("Stackoverflow clone is running perfect");
 });
-app.use('/user',userroutes)
-app.use('/question',questionroute)
-app.use('/answer',answerroutes)
+app.use("/user", userroutes);
+app.use("/question", questionroute);
+app.use("/answer", answerroutes);
+app.use("/subscription", subscriptionroutes);
+app.use("/features", featureroutes);
 const PORT = process.env.PORT || 5000;
 const databaseurl = process.env.MONGODB_URL;
 
 mongoose
-  .connect(databaseurl, { useNewUrlParser: true, useUnifiedTopology: true })
+  .connect(databaseurl)
   .then(() => {
     console.log("✅ Connected to MongoDB");
     app.listen(PORT, () => {

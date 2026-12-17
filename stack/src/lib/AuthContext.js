@@ -1,8 +1,7 @@
-import { useState } from "react";
-import { createContext } from "react";
-import axiosInstance from "./axiosinstance";
+import { createContext, useContext, useEffect, useState } from "react";
 import { toast } from "react-toastify";
-import { useContext } from "react";
+import axiosInstance from "./axiosinstance";
+
 const AuthContext = createContext();
 
 export const AuthProvider = ({ children }) => {
@@ -16,25 +15,60 @@ export const AuthProvider = ({ children }) => {
   const [loading, setloading] = useState(false);
   const [error, seterror] = useState(null);
 
-  const Signup = async ({ name, email, password }) => {
+  const persistUser = (userData, tokenOverride) => {
+    if (typeof window === "undefined") return;
+    const existing = localStorage.getItem("user");
+    const existingToken = existing ? JSON.parse(existing)?.token : null;
+    const token = tokenOverride || userData?.token || existingToken;
+    const merged = { ...userData, token };
+    localStorage.setItem("user", JSON.stringify(merged));
+    setUser(merged);
+  };
+
+  const refreshUser = async () => {
+    if (typeof window === "undefined") return null;
+    const stored = localStorage.getItem("user");
+    if (!stored) return null;
+    try {
+      const res = await axiosInstance.get("/subscription/me");
+      if (res.data?.user) {
+        persistUser(res.data.user);
+        return res.data.user;
+      }
+    } catch {
+      // ignore background refresh error if token expired
+    }
+    return null;
+  };
+
+  useEffect(() => {
+    refreshUser();
+  }, []);
+
+  const Signup = async ({ name, email, phone, password }) => {
     setloading(true);
     seterror(null);
     try {
       const res = await axiosInstance.post("/user/signup", {
         name,
         email,
+        phone,
         password,
       });
       const { data, token } = res.data;
-      localStorage.setItem("user", JSON.stringify({...data,token}));
-      setUser(data);
+      persistUser(data, token);
       toast.success("Signup Successful");
-    } catch (error) {
-      const msg = error.response?.data.message || "Signup failed";
+      return data;
+    } catch (err) {
+      const msg = err.response?.data?.message || "Signup failed";
       seterror(msg);
       toast.error(msg);
+      throw err;
+    } finally {
+      setloading(false);
     }
   };
+
   const Login = async ({ email, password }) => {
     setloading(true);
     seterror(null);
@@ -44,26 +78,43 @@ export const AuthProvider = ({ children }) => {
         password,
       });
       const { data, token } = res.data;
-      localStorage.setItem("user", JSON.stringify({...data,token}));
-      setUser(data);
+      persistUser(data, token);
       toast.success("Login Successful");
-    } catch (error) {
-      const msg = error.response?.data.message || "Login failed";
+      return data;
+    } catch (err) {
+      const msg = err.response?.data?.message || "Login failed";
       seterror(msg);
       toast.error(msg);
+      throw err;
+    } finally {
+      setloading(false);
     }
   };
+
   const Logout = () => {
     setUser(null);
-    localStorage.removeItem("user");
+    if (typeof window !== "undefined") {
+      localStorage.removeItem("user");
+    }
     toast.info("Logged out");
   };
+
   return (
     <AuthContext.Provider
-      value={{ user, Signup, Login, Logout, loading, error }}
+      value={{
+        user,
+        Signup,
+        Login,
+        Logout,
+        loading,
+        error,
+        persistUser,
+        refreshUser,
+      }}
     >
       {children}
     </AuthContext.Provider>
   );
 };
+
 export const useAuth = () => useContext(AuthContext);

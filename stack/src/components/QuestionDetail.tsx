@@ -261,19 +261,32 @@ const QuestionDetail = ({ questionId }: any) => {
     const fetchuser = async () => {
       try {
         const res = await axiosInstance.get("/question/getallquestion");
-        const matchedquestion = res.data.data.find(
+        const matchedquestion = (res.data.data || []).find(
           (u: any) => u._id === questionId
         );
-        setanswer(matchedquestion.answer);
-        setquestion(matchedquestion);
+        if (matchedquestion) {
+          let isBookmarked = false;
+          if (user) {
+            try {
+              const bmRes = await axiosInstance.get("/features/bookmarks");
+              isBookmarked = (bmRes.data.bookmarks || []).some(
+                (b: any) => String(b._id || b) === String(matchedquestion._id)
+              );
+            } catch {}
+          }
+          setanswer(matchedquestion.answer);
+          setquestion({ ...matchedquestion, isBookmarked });
+        } else {
+          setquestion(null);
+        }
       } catch (error) {
         console.log(error);
       } finally {
         setloading(false);
       }
     };
-    fetchuser();
-  }, [questionId]);
+    if (questionId) fetchuser();
+  }, [questionId, user?._id]);
   if (loading) {
     return (
       <div className="animate-spin rounded-full h-10 w-10 border-t-2 border-b-2 border-blue-500"></div>
@@ -305,8 +318,28 @@ const QuestionDetail = ({ questionId }: any) => {
       toast.error("Failed to Vote question");
     }
   };
-  const handlebookmark = () => {
-    setquestion((prev: any) => ({ ...prev, isBookmarked: !prev.isBookmarked }));
+  const handlebookmark = async () => {
+    if (!user) {
+      toast.info("Please login to bookmark questions");
+      router.push("/auth");
+      return;
+    }
+    try {
+      const res = await axiosInstance.post(
+        `/features/bookmarks/${question._id}`
+      );
+      setquestion((prev: any) => ({
+        ...prev,
+        isBookmarked: res.data.bookmarked,
+      }));
+      toast.success(res.data.message);
+    } catch (error: any) {
+      const msg = error.response?.data?.message || "Failed to update bookmark";
+      toast.error(msg);
+      if (error.response?.data?.code === "BOOKMARK_LIMIT_REACHED") {
+        router.push("/pricing");
+      }
+    }
   };
   const handleSubmitanswer = async () => {
     if(!user){

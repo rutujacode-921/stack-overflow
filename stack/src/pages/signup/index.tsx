@@ -18,7 +18,7 @@ import { toast } from "react-toastify";
 export default function SignUpPage() {
   const router = useRouter();
   const { Signup, loading } = useAuth();
-  const [form, setform] = useState({ name: "", email: "", password: "" });
+  const [form, setform] = useState({ name: "", email: "", phone: "", password: "" });
   const handleChange = (e: any) => {
     setform({ ...form, [e.target.id]: e.target.value });
   };
@@ -139,6 +139,21 @@ export default function SignUpPage() {
                 />
               </div>
               <div className="space-y-2">
+                <Label htmlFor="phone" className="text-sm">
+                  Phone number <span className="text-gray-500">(optional)</span>
+                </Label>
+                <Input
+                  id="phone"
+                  type="tel"
+                  placeholder="9876543210"
+                  value={form.phone}
+                  onChange={handleChange}
+                />
+                <p className="text-xs text-gray-600">
+                  Lets you reset your password with your phone number.
+                </p>
+              </div>
+              <div className="space-y-2">
                 <Label htmlFor="password" className="text-sm">
                   Password
                 </Label>
@@ -177,7 +192,7 @@ export default function SignUpPage() {
 
               <div className="text-center text-sm">
                 Already have an account?{" "}
-                <Link href="/login" className="text-blue-600 hover:underline">
+                <Link href="/auth" className="text-blue-600 hover:underline">
                   Log in
                 </Link>
               </div>

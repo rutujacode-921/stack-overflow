@@ -7,12 +7,13 @@ import { Textarea } from "@/components/ui/textarea";
 import Mainlayout from "@/layout/Mainlayout";
 import { useAuth } from "@/lib/AuthContext";
 import axiosInstance from "@/lib/axiosinstance";
-import { Plus, X } from "lucide-react";
+import { AlertCircle, Plus, X } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/router";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { toast } from "react-toastify";
 
-const index = () => {
+const AskQuestionPage = () => {
   const router = useRouter();
   const { user } = useAuth();
   const [formData, setFormData] = useState({
@@ -21,24 +22,38 @@ const index = () => {
     tags: [] as string[],
   });
   const [newTag, setNewTag] = useState("");
+  const [quota, setQuota] = useState<{
+    planName: string;
+    usedToday: number;
+    limit: number | null;
+  } | null>(null);
+  const [limitError, setLimitError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!user) return;
+    axiosInstance
+      .get("/subscription/me")
+      .then((res) => {
+        setQuota({
+          planName: res.data.effectivePlan?.name || "Free",
+          usedToday: res.data.dailyUsage?.usedToday ?? 0,
+          limit: res.data.dailyUsage?.limit ?? null,
+        });
+      })
+      .catch(() => {});
+  }, [user?._id]);
+
   const handleChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
   ) => {
     const { id, value } = e.target;
-    if (id === "tags") {
-      const tagarray = value
-        .split(/[s,]+/)
-        .map((tag) => tag.trim())
-        .filter((tag) => tag.length > 0);
-      setFormData((prev) => ({ ...prev, tags: tagarray }));
-    } else {
-      setFormData((prev) => ({ ...prev, [id]: value }));
-    }
+    setFormData((prev) => ({ ...prev, [id]: value }));
   };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) {
-      toast.error("PLlease login to ask question");
+      toast.error("Please login to ask question");
       router.push("/auth");
       return;
     }
@@ -56,11 +71,15 @@ const index = () => {
         toast.success("Question posted successfully");
         router.push("/");
       }
-    } catch (error) {
-      console.log(error);
-      toast.error("Something went wrong");
+    } catch (error: any) {
+      const msg = error.response?.data?.message || "Something went wrong";
+      if (error.response?.data?.code === "DAILY_LIMIT_REACHED") {
+        setLimitError(msg);
+      }
+      toast.error(msg);
     }
   };
+
   const handleAddTag = (e: any) => {
     e.preventDefault();
     const trimmedTag = newTag.trim();
@@ -69,18 +88,50 @@ const index = () => {
       setNewTag("");
     }
   };
+
   const handleRemoveTag = (tagToRemove: string) => {
     setFormData({
       ...formData,
       tags: formData.tags.filter((tag: any) => tag !== tagToRemove),
     });
   };
+
+  const isLimitReached =
+    quota && quota.limit !== null && quota.usedToday >= quota.limit;
+
   return (
     <Mainlayout>
       <div className="max-w-6xl mx-auto">
-        <h1 className="text-xl lg:text-2xl font-semibold mb-6">
-          Ask a public question
-        </h1>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
+          <h1 className="text-xl lg:text-2xl font-semibold">
+            Ask a public question
+          </h1>
+          {quota && (
+            <div className="text-xs px-3 py-1.5 rounded-full bg-orange-50 border border-orange-200 text-orange-800 font-medium">
+              {quota.planName} Plan:{" "}
+              {quota.limit === null
+                ? "Unlimited questions/day"
+                : `${quota.usedToday} / ${quota.limit} questions used today`}
+            </div>
+          )}
+        </div>
+
+        {(isLimitReached || limitError) && (
+          <div className="mb-6 p-4 rounded-lg bg-red-50 border border-red-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-sm text-red-800">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>
+                {limitError ||
+                  `Daily question limit reached (${quota?.usedToday}/${quota?.limit} on ${quota?.planName} plan).`}
+              </span>
+            </div>
+            <Link href="/pricing">
+              <Button size="sm" className="bg-orange-600 hover:bg-orange-700 text-white">
+                Upgrade Plan
+              </Button>
+            </Link>
+          </div>
+        )}
 
         <form onSubmit={handleSubmit}>
           <Card>
@@ -101,6 +152,7 @@ const index = () => {
                 </p>
                 <Input
                   id="title"
+                  required
                   value={formData.title}
                   onChange={handleChange}
                   placeholder="e.g. How to center a div in CSS?"
@@ -114,10 +166,10 @@ const index = () => {
                 </Label>
                 <p className="text-sm text-gray-600 mb-2">
                   Introduce the problem and expand on what you put in the title.
-                  Minimum 20 characters.
                 </p>
                 <Textarea
                   id="body"
+                  required
                   value={formData.body}
                   onChange={handleChange}
                   placeholder="Describe your problem in detail..."
@@ -131,7 +183,7 @@ const index = () => {
                 <p className="text-sm text-gray-600 mb-2">
                   Add up to 5 tags to describe what your question is about.
                 </p>
-                <div className="flex gap-2">
+                <div className="flex gap-2 mb-2">
                   <Input
                     value={newTag}
                     onChange={(e) => setNewTag(e.target.value)}
@@ -150,23 +202,22 @@ const index = () => {
                 </div>
 
                 <div className="flex flex-wrap gap-2">
-                  {formData.tags.map((tag: any) => {
-                    return (
-                      <Badge
-                        key={tag}
-                        variant="secondary"
-                        className="bg-orange-100 text-orange-800 flex items-center gap-1"
+                  {formData.tags.map((tag: any) => (
+                    <Badge
+                      key={tag}
+                      variant="secondary"
+                      className="bg-orange-100 text-orange-800 flex items-center gap-1"
+                    >
+                      {tag}
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveTag(tag)}
+                        className="ml-1 hover:text-red-600"
                       >
-                        {tag}
-                        <button
-                          onClick={() => handleRemoveTag(tag)}
-                          className="ml-1 hover:text-red-600"
-                        >
-                          <X className="w-3 h-3" />
-                        </button>
-                      </Badge>
-                    );
-                  })}
+                        <X className="w-3 h-3" />
+                      </button>
+                    </Badge>
+                  ))}
                 </div>
               </div>
 
@@ -183,4 +234,4 @@ const index = () => {
   );
 };
 
-export default index;
+export default AskQuestionPage;
