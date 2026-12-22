@@ -33,6 +33,8 @@ const feedPostSchema = new mongoose.Schema({
   likeCount: { type: Number, default: 0 },
   commentCount: { type: Number, default: 0 },
   shareCount: { type: Number, default: 0 },
+  // Members whose share was counted, so one person can't inflate the count.
+  sharedBy: { type: [ObjectId], default: [], select: false },
   createdAt: { type: Date, default: Date.now },
   editedAt: { type: Date, default: null },
   editedBy: { type: ObjectId, ref: "user", default: null },
@@ -98,6 +100,7 @@ const notificationSchema = new mongoose.Schema({
       "reputation_transfer",
       "content_removed",
       "suspended",
+      "support_reply",
     ],
     required: true,
   },

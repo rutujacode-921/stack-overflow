@@ -17,7 +17,7 @@ import { toast } from "react-toastify";
 type Method = "email" | "phone";
 
 export default function ForgotPasswordPage() {
-  const { t } = useI18n();
+  const { t, serverText, errorText } = useI18n();
   const [method, setMethod] = useState<Method>("email");
   const [identifier, setIdentifier] = useState("");
   const [loading, setLoading] = useState(false);
@@ -50,12 +50,12 @@ export default function ForgotPasswordPage() {
         identifier: identifier.trim(),
       });
       setSuccess({
-        message: res.data.message,
+        message: serverText(res.data, "forgot.success"),
         previewUrl: res.data.emailPreviewUrl || null,
       });
       toast.success(t("forgot.success"));
     } catch (err: any) {
-      const msg = err.response?.data?.message || t("forgot.failed");
+      const msg = errorText(err, "forgot.failed");
       if (err.response?.status === 429) {
         setWarning(msg);
       } else {

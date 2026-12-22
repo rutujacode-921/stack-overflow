@@ -11,7 +11,7 @@ import { toast } from "react-toastify";
 
 /** Send reputation to another member, and see every transfer in and out. */
 export default function TransferPanel({ onTransferred }: { onTransferred?: () => void }) {
-  const { t, formatDateTime } = useI18n();
+  const { t, formatDateTime, errorText } = useI18n();
   const { refreshUser } = useAuth();
   const [info, setInfo] = useState<any>(null);
   const [query, setQuery] = useState("");
@@ -57,7 +57,7 @@ export default function TransferPanel({ onTransferred }: { onTransferred?: () =>
       onTransferred?.();
       return res;
     } catch (err: any) {
-      toast.error(err.response?.data?.message || t("transfer.failed"));
+      toast.error(errorText(err, "transfer.failed"));
     } finally {
       setBusy(false);
     }

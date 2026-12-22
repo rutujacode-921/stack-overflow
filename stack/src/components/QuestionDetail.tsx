@@ -43,7 +43,7 @@ function renderMarkdown(src: string) {
 const QuestionDetail = ({ questionId }: any) => {
   const router = useRouter();
   const { user, refreshUser } = useAuth();
-  const { t, formatDate } = useI18n();
+  const { t, formatDate, errorText, serverText } = useI18n();
   const [question, setquestion] = useState<any>(null);
   const [newanswer, setnewAnswer] = useState("");
   const [isSubmitting, setisSubmitting] = useState(false);
@@ -96,8 +96,7 @@ const QuestionDetail = ({ questionId }: any) => {
     return false;
   };
 
-  const errorToast = (error: any, fallback: string) =>
-    toast.error(error.response?.data?.message || fallback);
+  const errorToast = (error: any, fallbackKey: string) => toast.error(errorText(error, fallbackKey));
 
   const keepBookmark = (data: any) => setquestion({ ...data, isBookmarked: question.isBookmarked });
 
@@ -110,7 +109,7 @@ const QuestionDetail = ({ questionId }: any) => {
         toast.success(t("question.voteUpdated"));
       }
     } catch (error) {
-      errorToast(error, t("question.voteFailed"));
+      errorToast(error, "question.voteFailed");
     }
   };
 
@@ -120,7 +119,7 @@ const QuestionDetail = ({ questionId }: any) => {
       const res = await axiosInstance.patch(`/answer/vote/${question._id}/${answerId}`, { value });
       keepBookmark(res.data.data);
     } catch (error) {
-      errorToast(error, t("question.voteFailed"));
+      errorToast(error, "question.voteFailed");
     }
   };
 
@@ -129,7 +128,7 @@ const QuestionDetail = ({ questionId }: any) => {
       const res = await axiosInstance.patch(`/answer/accept/${question._id}/${answerId}`);
       keepBookmark(res.data.data);
     } catch (error) {
-      errorToast(error, t("common.error"));
+      errorToast(error, "common.error");
     }
   };
 
@@ -138,9 +137,9 @@ const QuestionDetail = ({ questionId }: any) => {
     try {
       const res = await axiosInstance.post(`/question/close/${question._id}`);
       keepBookmark(res.data.data);
-      toast.info(res.data.message);
+      toast.info(serverText(res.data, "common.saved"));
     } catch (error) {
-      errorToast(error, t("common.error"));
+      errorToast(error, "common.error");
     }
   };
 
@@ -149,7 +148,7 @@ const QuestionDetail = ({ questionId }: any) => {
       const res = await axiosInstance.post(`/question/reopen/${question._id}`);
       keepBookmark(res.data.data);
     } catch (error) {
-      errorToast(error, t("common.error"));
+      errorToast(error, "common.error");
     }
   };
 
@@ -158,9 +157,9 @@ const QuestionDetail = ({ questionId }: any) => {
     try {
       const res = await axiosInstance.post(`/features/bookmarks/${question._id}`);
       setquestion((prev: any) => ({ ...prev, isBookmarked: res.data.bookmarked }));
-      toast.success(res.data.message);
+      toast.success(serverText(res.data, "common.saved"));
     } catch (error: any) {
-      errorToast(error, t("question.bookmarkFailed"));
+      errorToast(error, "question.bookmarkFailed");
       if (error.response?.data?.code === "BOOKMARK_LIMIT_REACHED") router.push("/pricing");
     }
   };
@@ -183,7 +182,7 @@ const QuestionDetail = ({ questionId }: any) => {
       toast.success(t("question.answerPosted"));
       refreshUser();
     } catch (error) {
-      errorToast(error, t("question.answerFailed"));
+      errorToast(error, "question.answerFailed");
     } finally {
       setisSubmitting(false);
     }
@@ -199,7 +198,7 @@ const QuestionDetail = ({ questionId }: any) => {
         router.push("/");
       }
     } catch (error) {
-      errorToast(error, t("common.error"));
+      errorToast(error, "common.error");
     }
   };
 
@@ -213,7 +212,7 @@ const QuestionDetail = ({ questionId }: any) => {
       toast.success(t("question.answerDeleted"));
       refreshUser();
     } catch (error) {
-      errorToast(error, t("common.error"));
+      errorToast(error, "common.error");
     }
   };
 
@@ -232,7 +231,7 @@ const QuestionDetail = ({ questionId }: any) => {
       }
       toast.success(t("admin.removed"));
     } catch (error) {
-      errorToast(error, t("common.error"));
+      errorToast(error, "common.error");
     }
   };
 

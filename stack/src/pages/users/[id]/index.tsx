@@ -20,6 +20,7 @@ import { downloadInvoicePdf } from "@/pages/pricing";
 import ReputationPanel from "@/components/profile/ReputationPanel";
 import SessionsPanel from "@/components/profile/SessionsPanel";
 import TransferPanel from "@/components/profile/TransferPanel";
+import ProfilePosts from "@/components/profile/ProfilePosts";
 import { useI18n } from "@/lib/i18n";
 import {
   Bookmark,
@@ -44,7 +45,7 @@ import { toast } from "react-toastify";
 
 const UserProfilePage = () => {
   const { user, persistUser } = useAuth();
-  const { t, formatDate } = useI18n();
+  const { t, formatDate, errorText, serverText } = useI18n();
   const [repRefresh, setRepRefresh] = useState(0);
   const [followBusy, setFollowBusy] = useState(false);
   const router = useRouter();
@@ -173,7 +174,7 @@ const UserProfilePage = () => {
         }
       }
     } catch (error: any) {
-      toast.error(error.response?.data?.message || t("common.error"));
+      toast.error(errorText(error, "common.error"));
     }
   };
 
@@ -191,7 +192,7 @@ const UserProfilePage = () => {
         followersCount: res.data.followersCount,
       }));
     } catch (err: any) {
-      toast.error(err.response?.data?.message || t("common.error"));
+      toast.error(errorText(err, "common.error"));
     } finally {
       setFollowBusy(false);
     }
@@ -224,7 +225,7 @@ const UserProfilePage = () => {
       }
       toast.success(t("billing.updated"));
     } catch (err: any) {
-      toast.error(err.response?.data?.message || t("billing.failed"));
+      toast.error(errorText(err, "billing.failed"));
     } finally {
       setSavingBilling(false);
     }
@@ -241,10 +242,10 @@ const UserProfilePage = () => {
         persistUser(res.data.user);
         setusers(res.data.user);
       }
-      toast.info(res.data?.message || t("sub.cancelled"));
+      toast.info(serverText(res.data, "sub.cancelled"));
       await loadDashboard();
     } catch (err: any) {
-      toast.error(err.response?.data?.message || t("common.error"));
+      toast.error(errorText(err, "common.error"));
     } finally {
       setCancelling(false);
     }
@@ -260,7 +261,7 @@ const UserProfilePage = () => {
       setSupportForm({ subject: "", message: "" });
       toast.success(t("support.created"));
     } catch (err: any) {
-      toast.error(err.response?.data?.message || t("common.error"));
+      toast.error(errorText(err, "common.error"));
     } finally {
       setSubmittingTicket(false);
     }
@@ -531,11 +532,9 @@ const UserProfilePage = () => {
                       </span>
                     </p>
                     <p className="text-xs text-gray-600 mt-1">
-                      {t("sub.renewal")}:{" "}
+                      {subscriptionStatus === "cancelled" ? t("sub.accessUntil") : t("sub.renewal")}:{" "}
                       {subData.subscription?.renewalDate
-                        ? new Date(
-                            subData.subscription.renewalDate
-                          ).toLocaleDateString()
+                        ? formatDate(subData.subscription.renewalDate)
                         : t("common.na")}
                     </p>
                   </div>
@@ -831,14 +830,27 @@ const UserProfilePage = () => {
                         </Button>
                       </form>
                       {tickets.length > 0 && (
-                        <div className="space-y-2 pt-2 border-t max-h-40 overflow-y-auto">
-                          {tickets.map((t) => (
-                            <div
-                              key={t._id}
-                              className="text-xs p-2 rounded bg-gray-50 border flex justify-between"
-                            >
-                              <span className="font-medium">{t.subject}</span>
-                              <Badge variant="secondary">{t.priority.toUpperCase()}</Badge>
+                        <div id="support" className="space-y-2 pt-2 border-t max-h-72 overflow-y-auto">
+                          {tickets.map((ticket) => (
+                            <div key={ticket._id} className="text-xs p-2 rounded bg-gray-50 border space-y-1">
+                              <div className="flex justify-between gap-2">
+                                <span className="font-medium">{ticket.subject}</span>
+                                <span className="flex gap-1 shrink-0">
+                                  <Badge variant="outline">{t(`support.status.${ticket.status}`)}</Badge>
+                                  <Badge variant="secondary">{ticket.priority.toUpperCase()}</Badge>
+                                </span>
+                              </div>
+                              {ticket.adminReply && (
+                                <div className="rounded border border-indigo-200 bg-indigo-50 p-2 text-indigo-900">
+                                  <p className="font-semibold">
+                                    {t("support.staffReply")}
+                                    {ticket.repliedAt && (
+                                      <span className="font-normal text-indigo-700"> · {formatDate(ticket.repliedAt)}</span>
+                                    )}
+                                  </p>
+                                  <p className="whitespace-pre-wrap break-words">{ticket.adminReply}</p>
+                                </div>
+                              )}
                             </div>
                           ))}
                         </div>
@@ -853,6 +865,8 @@ const UserProfilePage = () => {
 
         {/* Reputation (public) */}
         <ReputationPanel userId={String(users._id)} refreshKey={repRefresh} />
+
+        <ProfilePosts userId={String(users._id)} />
 
         {/* Security & transfers (owner only) */}
         {isOwnProfile && (

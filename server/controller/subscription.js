@@ -1,20 +1,21 @@
 import crypto from "node:crypto";
 import Razorpay from "razorpay";
-import { PLANS, PLAN_ORDER, getEffectivePlan } from "../config/plans.js";
+import { PLANS, PLAN_ORDER, getEffectivePlan, getEffectivePlanId } from "../config/plans.js";
 import Payment from "../models/payment.js";
 import Question from "../models/question.js";
 import User from "../models/auth.js";
+import { toPublicUser } from "./auth.js";
 import {
   buildInvoicePdfBuffer,
   generateInvoiceNumber,
 } from "../services/invoiceService.js";
 import { sendSubscriptionConfirmationEmail } from "../services/emailService.js";
 
+const PERIOD_MS = 30 * 24 * 60 * 60 * 1000;
+
 function sanitizeUser(userDoc) {
   if (!userDoc) return null;
-  const obj = userDoc.toObject ? userDoc.toObject() : { ...userDoc };
-  delete obj.password;
-  return obj;
+  return toPublicUser(userDoc, { self: true });
 }
 
 function hasLiveRazorpayKeys() {
@@ -28,6 +29,16 @@ function hasLiveRazorpayKeys() {
   );
 }
 
+/**
+ * The simulated checkout (no real money) is for local development only.
+ * It is never available in production unless PAYMENT_TEST_MODE=true is set
+ * explicitly, because it lets anyone activate a paid plan for free.
+ */
+export function paymentTestModeAllowed() {
+  if (process.env.PAYMENT_TEST_MODE) return process.env.PAYMENT_TEST_MODE === "true";
+  return process.env.NODE_ENV !== "production";
+}
+
 function getTestSecret() {
   return process.env.JWT_SECRET || "codequest_razorpay_test_secret";
 }
@@ -39,6 +50,84 @@ function signTestOrder(orderId) {
 function safeEqualHex(a, b) {
   if (!a || !b || a.length !== b.length) return false;
   return crypto.timingSafeEqual(Buffer.from(a, "utf8"), Buffer.from(b, "utf8"));
+}
+
+/**
+ * Mark an order paid and activate the plan. Safe to call more than once and
+ * from both the browser callback and the Razorpay webhook: only the first
+ * caller that flips the order from "created" to "paid" activates it.
+ * Returns { payment, userDoc, activated }.
+ */
+async function activatePayment(orderId, { paymentId, signature }) {
+  const now = new Date();
+  const claimed = await Payment.findOneAndUpdate(
+    { orderId, status: { $in: ["created", "failed"] } },
+    { $set: { status: "paid", paymentId, signature, paidAt: now } },
+    { new: true }
+  );
+  if (!claimed) {
+    const existing = await Payment.findOne({ orderId });
+    const userDoc = existing ? await User.findById(existing.userId) : null;
+    return { payment: existing, userDoc, activated: false };
+  }
+
+  const userDoc = await User.findById(claimed.userId);
+  if (!userDoc) return { payment: claimed, userDoc: null, activated: false };
+  const planConfig = PLANS[claimed.plan];
+
+  // Renewing the same plan early adds 30 days on top of the time already paid
+  // for; switching plans starts the new plan today.
+  const currentPlanId = getEffectivePlanId(userDoc);
+  const currentEnd = userDoc.subscription?.renewalDate
+    ? new Date(userDoc.subscription.renewalDate)
+    : null;
+  const periodStart =
+    currentPlanId === claimed.plan && currentEnd && currentEnd > now ? currentEnd : now;
+  const periodEnd = new Date(periodStart.getTime() + PERIOD_MS);
+
+  // Invoice numbers are unique in the collection; retry on the rare collision.
+  for (let attempt = 0; ; attempt++) {
+    claimed.invoiceNumber = generateInvoiceNumber();
+    claimed.periodStart = periodStart;
+    claimed.periodEnd = periodEnd;
+    try {
+      await claimed.save();
+      break;
+    } catch (err) {
+      if (err?.code !== 11000 || attempt >= 4) throw err;
+    }
+  }
+
+  userDoc.subscription = {
+    plan: claimed.plan,
+    status: "active",
+    startDate:
+      currentPlanId === claimed.plan && userDoc.subscription?.startDate
+        ? userDoc.subscription.startDate
+        : now,
+    renewalDate: periodEnd,
+    cancelledAt: null,
+    lastPaymentId: paymentId,
+    lastInvoiceNumber: claimed.invoiceNumber,
+  };
+  await userDoc.save();
+
+  try {
+    const pdfBuffer = await buildInvoicePdfBuffer({ payment: claimed, user: userDoc, planConfig });
+    const { emailStatus, emailPreviewUrl } = await sendSubscriptionConfirmationEmail({
+      user: userDoc,
+      payment: claimed,
+      planConfig,
+      pdfBuffer,
+    });
+    claimed.emailStatus = emailStatus;
+    claimed.emailPreviewUrl = emailPreviewUrl;
+  } catch (err) {
+    console.error("subscription email error:", err.message);
+    claimed.emailStatus = "failed";
+  }
+  await claimed.save();
+  return { payment: claimed, userDoc, activated: true };
 }
 
 export const getPlans = (req, res) => {
@@ -65,7 +154,9 @@ export const getMySubscription = async (req, res) => {
     const payments = await Payment.find({
       userId: userDoc._id,
       status: "paid",
-    }).sort({ paidAt: -1 });
+    })
+      .select("-signature")
+      .sort({ paidAt: -1 });
 
     return res.status(200).json({
       subscription: userDoc.subscription,
@@ -95,20 +186,21 @@ export const updateBillingDetails = async (req, res) => {
       return res.status(400).json({ message: "Billing details are required" });
     }
 
+    const clean = (v, max = 200) => String(v || "").trim().slice(0, max);
     const updated = await User.findByIdAndUpdate(
       req.userid,
       {
         $set: {
           billingDetails: {
-            fullName: billingDetails.fullName || "",
-            email: billingDetails.email || "",
-            phone: billingDetails.phone || "",
-            address: billingDetails.address || "",
-            city: billingDetails.city || "",
-            state: billingDetails.state || "",
-            postalCode: billingDetails.postalCode || "",
-            country: billingDetails.country || "India",
-            gstin: billingDetails.gstin || "",
+            fullName: clean(billingDetails.fullName, 100),
+            email: clean(billingDetails.email, 200),
+            phone: clean(billingDetails.phone, 20),
+            address: clean(billingDetails.address, 300),
+            city: clean(billingDetails.city, 100),
+            state: clean(billingDetails.state, 100),
+            postalCode: clean(billingDetails.postalCode, 20),
+            country: clean(billingDetails.country, 100) || "India",
+            gstin: clean(billingDetails.gstin, 20),
           },
         },
       },
@@ -138,21 +230,33 @@ export const createOrder = async (req, res) => {
       return res.status(400).json({ message: "Select a valid paid plan (bronze, silver, or gold)" });
     }
 
+    const liveKeys = hasLiveRazorpayKeys();
+    if (!liveKeys && !paymentTestModeAllowed()) {
+      return res.status(503).json({
+        message: "Online payments are not available right now. Please try again later.",
+        code: "PAYMENTS_UNAVAILABLE",
+      });
+    }
+
     const userDoc = await User.findById(req.userid);
     if (!userDoc) {
       return res.status(404).json({ message: "User not found" });
     }
 
+    const pick = (field, fallback = "") =>
+      String(billingDetails?.[field] || userDoc.billingDetails?.[field] || fallback)
+        .trim()
+        .slice(0, 300);
     const mergedBilling = {
-      fullName: billingDetails?.fullName || userDoc.billingDetails?.fullName || userDoc.name,
-      email: billingDetails?.email || userDoc.billingDetails?.email || userDoc.email,
-      phone: billingDetails?.phone || userDoc.billingDetails?.phone || "",
-      address: billingDetails?.address || userDoc.billingDetails?.address || "",
-      city: billingDetails?.city || userDoc.billingDetails?.city || "",
-      state: billingDetails?.state || userDoc.billingDetails?.state || "",
-      postalCode: billingDetails?.postalCode || userDoc.billingDetails?.postalCode || "",
-      country: billingDetails?.country || userDoc.billingDetails?.country || "India",
-      gstin: billingDetails?.gstin || userDoc.billingDetails?.gstin || "",
+      fullName: pick("fullName", userDoc.name),
+      email: pick("email", userDoc.email),
+      phone: pick("phone"),
+      address: pick("address"),
+      city: pick("city"),
+      state: pick("state"),
+      postalCode: pick("postalCode"),
+      country: pick("country", "India"),
+      gstin: pick("gstin"),
     };
 
     userDoc.billingDetails = mergedBilling;
@@ -160,10 +264,9 @@ export const createOrder = async (req, res) => {
 
     let orderId;
     let gateway;
-    let keyId = process.env.RAZORPAY_KEY_ID || "rzp_test_demo";
     let testCheckoutToken = null;
 
-    if (hasLiveRazorpayKeys()) {
+    if (liveKeys) {
       const razorpay = new Razorpay({
         key_id: process.env.RAZORPAY_KEY_ID,
         key_secret: process.env.RAZORPAY_KEY_SECRET,
@@ -202,7 +305,7 @@ export const createOrder = async (req, res) => {
       amount: plan.amountPaise,
       amountInr: plan.priceInr,
       currency: "INR",
-      keyId,
+      keyId: liveKeys ? process.env.RAZORPAY_KEY_ID : "rzp_test_demo",
       gateway,
       testCheckoutToken,
       plan,
@@ -239,95 +342,57 @@ export const verifyPayment = async (req, res) => {
       return res.status(404).json({ message: "Order not found" });
     }
 
-    const userDoc = await User.findById(req.userid);
-    if (!userDoc) {
-      return res.status(404).json({ message: "User not found" });
-    }
-
-    // Idempotent response if already verified
-    if (payment.status === "paid") {
-      return res.status(200).json({
-        message: "Subscription already activated",
-        subscription: userDoc.subscription,
-        payment,
-        user: sanitizeUser(userDoc),
-      });
-    }
-
     let resolvedPaymentId = razorpay_payment_id;
     let resolvedSignature = razorpay_signature;
 
-    if (payment.gateway === "razorpay") {
-      if (!razorpay_payment_id || !razorpay_signature) {
-        return res.status(400).json({ message: "Missing Razorpay payment signature" });
+    if (payment.status !== "paid") {
+      if (payment.gateway === "razorpay") {
+        if (!razorpay_payment_id || !razorpay_signature) {
+          return res.status(400).json({ message: "Missing Razorpay payment signature" });
+        }
+        const expected = crypto
+          .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET || "")
+          .update(`${razorpay_order_id}|${razorpay_payment_id}`)
+          .digest("hex");
+        if (!safeEqualHex(expected, razorpay_signature)) {
+          await Payment.updateOne({ _id: payment._id, status: "created" }, { $set: { status: "failed" } });
+          return res.status(400).json({ message: "Invalid payment signature", code: "PAYMENT_INVALID" });
+        }
+      } else {
+        if (!paymentTestModeAllowed()) {
+          return res.status(503).json({
+            message: "Online payments are not available right now. Please try again later.",
+            code: "PAYMENTS_UNAVAILABLE",
+          });
+        }
+        const expectedToken = signTestOrder(razorpay_order_id);
+        if (!safeEqualHex(expectedToken, testCheckoutToken || "")) {
+          await Payment.updateOne({ _id: payment._id, status: "created" }, { $set: { status: "failed" } });
+          return res.status(400).json({ message: "Invalid test checkout token", code: "PAYMENT_INVALID" });
+        }
+        resolvedPaymentId = `pay_test_${crypto.randomBytes(7).toString("hex")}`;
+        resolvedSignature = expectedToken;
       }
-      const expected = crypto
-        .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET)
-        .update(`${razorpay_order_id}|${razorpay_payment_id}`)
-        .digest("hex");
-      if (!safeEqualHex(expected, razorpay_signature)) {
-        payment.status = "failed";
-        await payment.save();
-        return res.status(400).json({ message: "Invalid payment signature" });
-      }
-    } else {
-      const expectedToken = signTestOrder(razorpay_order_id);
-      if (!safeEqualHex(expectedToken, testCheckoutToken || "")) {
-        payment.status = "failed";
-        await payment.save();
-        return res.status(400).json({ message: "Invalid test checkout token" });
-      }
-      resolvedPaymentId =
-        razorpay_payment_id || `pay_test_${crypto.randomBytes(7).toString("hex")}`;
-      resolvedSignature = expectedToken;
     }
 
-    const now = new Date();
-    const renewalDate = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
-    const invoiceNumber = generateInvoiceNumber();
-    const planConfig = PLANS[payment.plan];
-
-    payment.status = "paid";
-    payment.paymentId = resolvedPaymentId;
-    payment.signature = resolvedSignature;
-    payment.invoiceNumber = invoiceNumber;
-    payment.periodStart = now;
-    payment.periodEnd = renewalDate;
-    payment.paidAt = now;
-
-    userDoc.subscription = {
-      plan: payment.plan,
-      status: "active",
-      startDate: now,
-      renewalDate,
-      cancelledAt: null,
-      lastPaymentId: resolvedPaymentId,
-      lastInvoiceNumber: invoiceNumber,
-    };
-    await userDoc.save();
-
-    const pdfBuffer = await buildInvoicePdfBuffer({
-      payment,
-      user: userDoc,
-      planConfig,
+    const { payment: done, userDoc, activated } = await activatePayment(razorpay_order_id, {
+      paymentId: resolvedPaymentId,
+      signature: resolvedSignature,
     });
-    const { emailStatus, emailPreviewUrl } =
-      await sendSubscriptionConfirmationEmail({
-        user: userDoc,
-        payment,
-        planConfig,
-        pdfBuffer,
-      });
-
-    payment.emailStatus = emailStatus;
-    payment.emailPreviewUrl = emailPreviewUrl;
-    await payment.save();
+    const planConfig = PLANS[done.plan];
+    const publicPayment = done.toObject();
+    delete publicPayment.signature;
 
     return res.status(200).json({
-      message: `${planConfig.name} Plan activated! Invoice ${invoiceNumber} generated.`,
-      subscription: userDoc.subscription,
+      message: activated
+        ? `${planConfig.name} Plan activated! Invoice ${done.invoiceNumber} generated.`
+        : "Subscription already activated",
+      code: activated ? "PLAN_ACTIVATED" : "PLAN_ALREADY_ACTIVE",
+      planId: planConfig.id,
+      invoiceNumber: done.invoiceNumber,
+      subscription: userDoc?.subscription,
       effectivePlan: planConfig,
-      payment,
+      payment: publicPayment,
       user: sanitizeUser(userDoc),
     });
   } catch (error) {
@@ -336,25 +401,78 @@ export const verifyPayment = async (req, res) => {
   }
 };
 
+/**
+ * Razorpay webhook (order.paid / payment.captured / payment.failed).
+ * Activates the plan even when the buyer closes the tab before the browser
+ * callback reaches us. Configure the URL <server>/subscription/webhook and the
+ * secret RAZORPAY_WEBHOOK_SECRET in the Razorpay dashboard.
+ */
+export const razorpayWebhook = async (req, res) => {
+  try {
+    const secret = process.env.RAZORPAY_WEBHOOK_SECRET || "";
+    const signature = String(req.headers["x-razorpay-signature"] || "");
+    if (!secret || !req.rawBody) {
+      return res.status(503).json({ message: "Webhook not configured" });
+    }
+    const expected = crypto.createHmac("sha256", secret).update(req.rawBody).digest("hex");
+    if (!safeEqualHex(expected, signature)) {
+      return res.status(400).json({ message: "Invalid webhook signature" });
+    }
+
+    const event = req.body?.event;
+    const paymentEntity = req.body?.payload?.payment?.entity || {};
+    const orderId = req.body?.payload?.order?.entity?.id || paymentEntity.order_id;
+    if (!orderId) return res.status(200).json({ ok: true });
+
+    const payment = await Payment.findOne({ orderId, gateway: "razorpay" });
+    if (!payment) return res.status(200).json({ ok: true });
+
+    if (event === "payment.failed") {
+      await Payment.updateOne({ _id: payment._id, status: "created" }, { $set: { status: "failed" } });
+      return res.status(200).json({ ok: true });
+    }
+
+    if (event === "order.paid" || event === "payment.captured") {
+      const expectedPaise = PLANS[payment.plan]?.amountPaise;
+      if (paymentEntity.amount !== undefined && Number(paymentEntity.amount) !== expectedPaise) {
+        console.error(`webhook: amount mismatch on ${orderId}`);
+        return res.status(200).json({ ok: true });
+      }
+      await activatePayment(orderId, { paymentId: paymentEntity.id || null, signature: "webhook" });
+    }
+    return res.status(200).json({ ok: true });
+  } catch (error) {
+    console.error("razorpayWebhook error:", error);
+    // A 5xx makes Razorpay retry later.
+    return res.status(500).json({ message: "Webhook processing failed" });
+  }
+};
+
+/** Stop renewing: the paid plan keeps working until its renewal date. */
 export const cancelSubscription = async (req, res) => {
   try {
     const userDoc = await User.findById(req.userid);
     if (!userDoc) {
       return res.status(404).json({ message: "User not found" });
     }
+    const sub = userDoc.subscription;
+    if (!sub || sub.status !== "active" || getEffectivePlanId(userDoc) === "free") {
+      return res.status(400).json({ message: "You have no active paid plan to cancel", code: "NO_ACTIVE_PLAN" });
+    }
 
-    userDoc.subscription = {
-      ...(userDoc.subscription?.toObject ? userDoc.subscription.toObject() : userDoc.subscription),
-      plan: "free",
-      status: "cancelled",
-      cancelledAt: new Date(),
-    };
+    sub.status = "cancelled";
+    sub.cancelledAt = new Date();
     await userDoc.save();
 
     return res.status(200).json({
-      message: "Subscription cancelled. Account reverted to Free plan.",
+      message: `Subscription cancelled. You keep ${PLANS[sub.plan].name} until ${new Date(
+        sub.renewalDate
+      ).toDateString()}.`,
+      code: "CANCELLED_UNTIL",
+      planId: sub.plan,
+      until: sub.renewalDate,
       subscription: userDoc.subscription,
-      effectivePlan: PLANS.free,
+      effectivePlan: getEffectivePlan(userDoc),
       user: sanitizeUser(userDoc),
     });
   } catch (error) {
@@ -369,7 +487,7 @@ export const downloadInvoice = async (req, res) => {
     const payment = await Payment.findOne({
       userId: req.userid,
       status: "paid",
-      $or: [{ invoiceNumber: invoiceId }, { orderId: invoiceId }],
+      $or: [{ invoiceNumber: String(invoiceId) }, { orderId: String(invoiceId) }],
     });
 
     if (!payment) {

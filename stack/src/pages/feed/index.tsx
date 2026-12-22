@@ -18,7 +18,7 @@ const PAGE_SIZE = 10;
 
 export default function FeedPage() {
   const { user } = useAuth();
-  const { t } = useI18n();
+  const { t, errorText } = useI18n();
   const router = useRouter();
   const tag = typeof router.query.tag === "string" ? router.query.tag.toLowerCase() : "";
   const queryMode = typeof router.query.mode === "string" ? (router.query.mode as Mode) : null;
@@ -63,7 +63,7 @@ export default function FeedPage() {
         setHasMore(Boolean(res.data.hasMore));
       } catch (err: any) {
         if (id !== requestId.current) return;
-        setError(err.response?.data?.message || t("feed.loadFailed"));
+        setError(errorText(err, "feed.loadFailed"));
         setHasMore(false);
       } finally {
         if (id === requestId.current) {
@@ -134,7 +134,7 @@ export default function FeedPage() {
       setPosts((prev) => prev.map((p) => (p.author._id === u._id ? { ...p, followingAuthor: true } : p)));
       toast.success(t("feed.nowFollowing", { name: u.name }));
     } catch (err: any) {
-      toast.error(err.response?.data?.message || t("common.error"));
+      toast.error(errorText(err, "common.error"));
     }
   };
 

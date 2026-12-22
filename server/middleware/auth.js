@@ -68,10 +68,11 @@ async function resolveSession(req) {
     );
   }
 
-  // A token copied to another browser carries a different device id: refuse it
-  // and kill the session, since the token has evidently leaked.
-  const deviceId = String(req.headers["x-device-id"] || "");
-  if (session.deviceId && deviceId && session.deviceId !== deviceId) {
+  // A token copied to another browser (or replayed by a script without the
+  // device id) does not match the device it was issued to: refuse it and kill
+  // the session, since the token has evidently leaked.
+  const deviceId = String(req.headers["x-device-id"] || "").slice(0, 100);
+  if (session.deviceId && session.deviceId !== deviceId) {
     await Session.updateOne(
       { _id: session._id },
       { $set: { revokedAt: new Date(), revokedReason: "device_mismatch" } }
@@ -156,6 +157,7 @@ export const requirePrivilege = (key) => (req, res, next) => {
       }.`,
       code: "PRIVILEGE_REQUIRED",
       required: p.min,
+      have: req.user?.reputation || 0,
     });
   }
   next();

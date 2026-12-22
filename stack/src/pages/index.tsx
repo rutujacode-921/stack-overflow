@@ -16,7 +16,7 @@ import { toast } from "react-toastify";
 export default function Home() {
   const { user } = useAuth();
   const router = useRouter();
-  const { t, formatDate } = useI18n();
+  const { t, formatDate, errorText } = useI18n();
   const [question, setquestion] = useState<any[]>([]);
   const [loading, setloading] = useState(true);
   const [advancedAllowed, setAdvancedAllowed] = useState(false);
@@ -55,7 +55,7 @@ export default function Home() {
       setquestion(res.data.data || []);
       setAdvancedAllowed(Boolean(res.data.advancedAllowed));
     } catch (error: any) {
-      toast.error(error.response?.data?.message || t("home.loadFailed"));
+      toast.error(errorText(error, "home.loadFailed"));
     } finally {
       setloading(false);
     }
@@ -94,7 +94,7 @@ export default function Home() {
       })
       .then((res) => setquestion(res.data.data || []))
       .catch((err) =>
-        toast.error(err.response?.data?.message || t("home.filterFailed"))
+        toast.error(errorText(err, "home.filterFailed"))
       );
   };
 

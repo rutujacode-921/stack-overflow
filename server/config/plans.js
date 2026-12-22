@@ -100,8 +100,9 @@ export const PLAN_ORDER = ["free", "bronze", "silver", "gold"];
 export function getEffectivePlanId(userDoc) {
   const sub = userDoc?.subscription;
   if (!sub || !sub.plan || sub.plan === "free") return "free";
-  if (sub.status !== "active") return "free";
-  if (sub.renewalDate && new Date(sub.renewalDate) < new Date()) return "free";
+  // A cancelled plan stays usable until the end of the period already paid for.
+  if (!["active", "cancelled"].includes(sub.status)) return "free";
+  if (!sub.renewalDate || new Date(sub.renewalDate) < new Date()) return "free";
   return PLANS[sub.plan] ? sub.plan : "free";
 }
 

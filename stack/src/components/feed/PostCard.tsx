@@ -44,7 +44,7 @@ interface Props {
 
 export default function PostCard({ post, defaultCommentsOpen, onChange, onRemove, onFollowChange }: Props) {
   const { user } = useAuth();
-  const { t, timeAgo, formatDateTime } = useI18n();
+  const { t, timeAgo, formatDateTime, errorText } = useI18n();
   const router = useRouter();
   const [commentsOpen, setCommentsOpen] = useState(Boolean(defaultCommentsOpen));
   const [menuOpen, setMenuOpen] = useState(false);
@@ -53,6 +53,7 @@ export default function PostCard({ post, defaultCommentsOpen, onChange, onRemove
   const [editText, setEditText] = useState(post.content);
   const [editMentions, setEditMentions] = useState<string[]>([]);
   const [editCode, setEditCode] = useState(post.code?.snippet || "");
+  const [removedImages, setRemovedImages] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
 
   const update = (patch: any) => onChange?.({ ...post, ...patch });
@@ -73,7 +74,7 @@ export default function PostCard({ post, defaultCommentsOpen, onChange, onRemove
       update({ likedByMe: res.data.liked, likeCount: res.data.likeCount });
     } catch (err: any) {
       update({ likedByMe: post.likedByMe, likeCount: post.likeCount });
-      toast.error(err.response?.data?.message || t("common.error"));
+      toast.error(errorText(err, "common.error"));
     }
   };
 
@@ -84,7 +85,7 @@ export default function PostCard({ post, defaultCommentsOpen, onChange, onRemove
       update({ bookmarkedByMe: res.data.bookmarked });
       toast.success(res.data.bookmarked ? t("feed.saved") : t("feed.unsaved"));
     } catch (err: any) {
-      toast.error(err.response?.data?.message || t("common.error"));
+      toast.error(errorText(err, "common.error"));
     }
   };
 
@@ -115,7 +116,7 @@ export default function PostCard({ post, defaultCommentsOpen, onChange, onRemove
           : t("feed.unfollowed", { name: post.author.name })
       );
     } catch (err: any) {
-      toast.error(err.response?.data?.message || t("common.error"));
+      toast.error(errorText(err, "common.error"));
     }
   };
 
@@ -126,12 +127,14 @@ export default function PostCard({ post, defaultCommentsOpen, onChange, onRemove
         content: editText,
         mentions: editMentions,
         code: post.code || editCode ? { language: post.code?.language || "", snippet: editCode } : undefined,
+        removeImages: removedImages.length ? removedImages : undefined,
       });
+      setRemovedImages([]);
       onChange?.(res.data.post);
       setEditing(false);
       toast.success(t("feed.updated"));
     } catch (err: any) {
-      toast.error(err.response?.data?.message || t("common.error"));
+      toast.error(errorText(err, "common.error"));
     } finally {
       setBusy(false);
     }
@@ -139,13 +142,20 @@ export default function PostCard({ post, defaultCommentsOpen, onChange, onRemove
 
   const remove = async () => {
     setMenuOpen(false);
-    if (!window.confirm(t("feed.confirmDelete"))) return;
+    // An admin deleting someone else's post removes it for breaking the rules,
+    // which penalises the author, so ask for the reason they will be shown.
+    const moderating = !post.isOwn;
+    let reason: string | null = null;
+    if (moderating) {
+      reason = window.prompt(t("admin.removeReasonPrompt"), "Violates community guidelines");
+      if (!reason) return;
+    } else if (!window.confirm(t("feed.confirmDelete"))) return;
     try {
-      await axiosInstance.delete(`/feed/${post._id}`);
+      await axiosInstance.delete(`/feed/${post._id}`, moderating ? { data: { reason } } : undefined);
       onRemove?.(post._id);
-      toast.success(t("feed.deleted"));
+      toast.success(moderating ? t("feed.removedByModerator") : t("feed.deleted"));
     } catch (err: any) {
-      toast.error(err.response?.data?.message || t("common.error"));
+      toast.error(errorText(err, "common.error"));
     }
   };
 
@@ -233,13 +243,6 @@ export default function PostCard({ post, defaultCommentsOpen, onChange, onRemove
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => {
                         setMenuOpen(false);
-                        const allowed =
-                          user?.isAdmin ||
-                          user?.privileges?.find((p: any) => p.key === "report_content")?.unlocked;
-                        if (!allowed) {
-                          toast.info(t("feed.reportLocked", { rep: user?.reputation ?? 0 }));
-                          return;
-                        }
                         setReportOpen(true);
                       }}
                       className="w-full text-left px-3 py-1.5 hover:bg-gray-50 flex items-center gap-2"
@@ -281,7 +284,7 @@ export default function PostCard({ post, defaultCommentsOpen, onChange, onRemove
               <Button size="sm" onClick={saveEdit} disabled={busy}>
                 {t("common.save")}
               </Button>
-              <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>
+              <Button size="sm" variant="ghost" onClick={() => { setEditing(false); setRemovedImages([]); }}>
                 {t("common.cancel")}
               </Button>
             </div>
@@ -293,7 +296,29 @@ export default function PostCard({ post, defaultCommentsOpen, onChange, onRemove
           </>
         )}
 
-        {post.images?.length > 0 && (
+        {editing && post.images?.length > 0 && (
+          <div className="grid grid-cols-4 gap-2">
+            {post.images.map((src: string) => {
+              const gone = removedImages.includes(src);
+              return (
+                <div key={src} className="relative">
+                  <img src={assetUrl(src)} alt="" className={`w-full aspect-square object-cover rounded border ${gone ? "opacity-30" : ""}`} />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setRemovedImages((prev) => (gone ? prev.filter((x) => x !== src) : [...prev, src]))
+                    }
+                    className="absolute top-1 right-1 bg-white/90 border rounded px-1.5 text-xs text-gray-800"
+                  >
+                    {gone ? t("feed.keepImage") : t("feed.removeImage")}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {!editing && post.images?.length > 0 && (
           <div className={`grid gap-2 ${post.images.length === 1 ? "grid-cols-1" : "grid-cols-2"}`}>
             {post.images.map((src: string) => (
               <a key={src} href={assetUrl(src)} target="_blank" rel="noreferrer">

@@ -10,7 +10,7 @@ const RESEND_COOLDOWN_MS = 30 * 1000;
 const hashCode = (code) =>
   crypto.createHmac("sha256", process.env.JWT_SECRET || "otp").update(code).digest("hex");
 
-const devEchoEnabled = () =>
+export const devEchoEnabled = () =>
   process.env.OTP_DEV_ECHO
     ? process.env.OTP_DEV_ECHO === "true"
     : process.env.NODE_ENV !== "production";

@@ -16,7 +16,15 @@ const app = express();
 dotenv.config();
 // Honour X-Forwarded-For only when deployed behind a known proxy.
 if (process.env.TRUST_PROXY) app.set("trust proxy", process.env.TRUST_PROXY);
-app.use(express.json({ limit: "30mb", extended: true }));
+app.use(
+  express.json({
+    limit: "30mb",
+    // Keep the exact bytes of webhook calls: their signature is computed over them.
+    verify: (req, res, buf) => {
+      if (req.originalUrl.startsWith("/subscription/webhook")) req.rawBody = buf;
+    },
+  })
+);
 app.use(express.urlencoded({ limit: "30mb", extended: true }));
 app.use(cors());
 // Uploaded feed images: immutable random file names, never sniffed as HTML/JS.

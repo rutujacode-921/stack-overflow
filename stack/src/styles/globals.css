@@ -78,11 +78,13 @@
   --radius-xl: calc(var(--radius) + 4px);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+/*
+ * The site is designed in light colours only (pages hard-code white cards and
+ * gray text). Following the operating system's dark mode here turned button
+ * backgrounds black while their text stayed dark, so the text was unreadable.
+ */
+:root {
+  color-scheme: light;
 }
 
 body {

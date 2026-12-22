@@ -6,6 +6,7 @@ import {
   downloadInvoice,
   getMySubscription,
   getPlans,
+  razorpayWebhook,
   updateBillingDetails,
   verifyPayment,
 } from "../controller/subscription.js";
@@ -13,6 +14,8 @@ import {
 const router = express.Router();
 
 router.get("/plans", getPlans);
+// Called by Razorpay, not the browser: authenticated by its HMAC signature.
+router.post("/webhook", razorpayWebhook);
 router.get("/me", auth, getMySubscription);
 router.patch("/billing", auth, updateBillingDetails);
 router.post("/create-order", auth, createOrder);

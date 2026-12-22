@@ -26,7 +26,7 @@ export async function sendSubscriptionConfirmationEmail({
     : "30 days";
 
   const featuresHtml = (planConfig?.features || [])
-    .map((f) => `<li style="margin:4px 0;">${f}</li>`)
+    .map((f) => `<li style="margin:4px 0;">${escapeHtml(f)}</li>`)
     .join("");
 
   const html = `
@@ -35,7 +35,7 @@ export async function sendSubscriptionConfirmationEmail({
         <h2 style="margin:0;">Code-Quest Membership Activated</h2>
       </div>
       <div style="padding:24px;color:#1f2937;">
-        <p>Hi <strong>${recipientName}</strong>,</p>
+        <p>Hi <strong>${escapeHtml(recipientName)}</strong>,</p>
         <p>Your payment was successful and your <strong>${payment.planName} Plan</strong> is now active!</p>
         <div style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;padding:16px;margin:16px 0;">
           <p style="margin:4px 0;"><strong>Invoice Number:</strong> ${payment.invoiceNumber}</p>
@@ -131,7 +131,7 @@ export async function sendPasswordResetEmail({ user, newPassword }) {
         <h2 style="margin:0;">Your password has been reset</h2>
       </div>
       <div style="padding:24px;color:#1f2937;">
-        <p>Hi <strong>${user.name || "there"}</strong>,</p>
+        <p>Hi <strong>${escapeHtml(user.name || "there")}</strong>,</p>
         <p>We received a forgot-password request for your account and generated a new password for you:</p>
         <p style="font-size:20px;font-family:monospace;background:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;padding:12px 16px;letter-spacing:1px;">${newPassword}</p>
         <p>Use it to log in. Your previous password no longer works.</p>

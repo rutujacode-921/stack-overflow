@@ -3,6 +3,7 @@ import User from "../models/auth.js";
 import { FeedPost, Report } from "../models/feed.js";
 import Question from "../models/question.js";
 import { LoginActivity, Session } from "../models/security.js";
+import SupportTicket from "../models/supportTicket.js";
 import { notify } from "../services/notify.js";
 import { applyReputation } from "../services/reputation.js";
 
@@ -156,31 +157,40 @@ export const dismissReports = async (req, res) => {
   return res.status(200).json({ message: `Dismissed ${result.modifiedCount} report(s)` });
 };
 
+/**
+ * Remove a member's feed post as a moderator: hide it, penalise the author
+ * (-10, strike, auto-suspension for repeat offenders) and close its reports.
+ */
+export async function moderatorRemovePost(post, reasonText, admin) {
+  const reason = String(reasonText || "Violated community guidelines").slice(0, 500);
+  let penalty = { autoSuspendedUntil: null };
+  if (!post.removedByAdmin) {
+    post.deletedAt = post.deletedAt || new Date();
+    post.removedByAdmin = true;
+    post.removalReason = reason;
+    await post.save();
+    penalty = await penalise(post.authorId, {
+      refType: "feedPost",
+      refId: post._id,
+      reason: `Your post was removed: ${reason}`,
+      admin,
+    });
+  }
+  await Report.updateMany(
+    { postId: post._id, status: "pending" },
+    { $set: { status: "actioned", resolvedBy: admin._id, resolvedAt: new Date(), resolutionNote: reason } }
+  );
+  return penalty;
+}
+
 /** Remove a reported (or any) feed post for violating guidelines. */
 export const removePost = async (req, res) => {
   try {
     const { postId } = req.params;
     const post = isId(postId) ? await FeedPost.findById(postId) : null;
-    if (!post) return res.status(404).json({ message: "Post not found" });
-    const reason = String(req.body?.reason || "Violated community guidelines").slice(0, 500);
-    let penalty = { autoSuspendedUntil: null };
-    if (!post.removedByAdmin) {
-      post.deletedAt = post.deletedAt || new Date();
-      post.removedByAdmin = true;
-      post.removalReason = reason;
-      await post.save();
-      penalty = await penalise(post.authorId, {
-        refType: "feedPost",
-        refId: post._id,
-        reason: `Your post was removed: ${reason}`,
-        admin: req.user,
-      });
-    }
-    await Report.updateMany(
-      { postId: post._id, status: "pending" },
-      { $set: { status: "actioned", resolvedBy: req.user._id, resolvedAt: new Date(), resolutionNote: reason } }
-    );
-    return res.status(200).json({ message: "Post removed and author penalised", ...penalty });
+    if (!post) return res.status(404).json({ message: "Post not found", code: "NOT_FOUND" });
+    const penalty = await moderatorRemovePost(post, req.body?.reason, req.user);
+    return res.status(200).json({ message: "Post removed and author penalised", code: "POST_REMOVED", ...penalty });
   } catch (err) {
     console.error("removePost error:", err);
     return res.status(500).json({ message: "Failed to remove post" });
@@ -316,5 +326,72 @@ export const getLoginActivity = async (req, res) => {
   } catch (err) {
     console.error("getLoginActivity error:", err);
     return res.status(500).json({ message: "Failed to load login activity" });
+  }
+};
+
+/* --------------------------- support tickets --------------------------- */
+
+/** Priority-support inbox: Gold (vip) tickets before Silver (high), oldest first. */
+export const listSupportTickets = async (req, res) => {
+  try {
+    const status = ["open", "in_progress", "resolved"].includes(req.query.status)
+      ? req.query.status
+      : null;
+    const filter = status ? { status } : { status: { $ne: "resolved" } };
+    const tickets = await SupportTicket.find(filter).limit(200).lean();
+    const rank = { vip: 0, high: 1 };
+    tickets.sort(
+      (a, b) =>
+        (rank[a.priority] ?? 2) - (rank[b.priority] ?? 2) ||
+        new Date(a.createdAt) - new Date(b.createdAt)
+    );
+    const counts = await SupportTicket.aggregate([{ $group: { _id: "$status", n: { $sum: 1 } } }]);
+    return res.status(200).json({
+      tickets,
+      counts: Object.fromEntries(counts.map((c) => [c._id, c.n])),
+    });
+  } catch (err) {
+    console.error("listSupportTickets error:", err);
+    return res.status(500).json({ message: "Failed to load support tickets" });
+  }
+};
+
+/** Reply to a ticket and/or change its status; the member gets a notification. */
+export const updateSupportTicket = async (req, res) => {
+  try {
+    const { ticketId } = req.params;
+    if (!isId(ticketId)) return res.status(404).json({ message: "Ticket not found" });
+    const ticket = await SupportTicket.findById(ticketId);
+    if (!ticket) return res.status(404).json({ message: "Ticket not found" });
+
+    const reply = String(req.body?.reply || "").trim().slice(0, 5000);
+    const status = req.body?.status;
+    if (status !== undefined && !["open", "in_progress", "resolved"].includes(status)) {
+      return res.status(400).json({ message: "Invalid status" });
+    }
+    if (!reply && status === undefined) {
+      return res.status(400).json({ message: "Write a reply or choose a status" });
+    }
+    if (reply) {
+      ticket.adminReply = reply;
+      ticket.repliedAt = new Date();
+      ticket.repliedBy = req.user._id;
+      if (status === undefined && ticket.status === "open") ticket.status = "in_progress";
+    }
+    if (status !== undefined) ticket.status = status;
+    await ticket.save();
+
+    if (reply) {
+      notify({
+        recipientId: ticket.userId,
+        actor: req.user,
+        type: "support_reply",
+        preview: `${ticket.subject}: ${reply}`,
+      });
+    }
+    return res.status(200).json({ message: "Ticket updated", ticket });
+  } catch (err) {
+    console.error("updateSupportTicket error:", err);
+    return res.status(500).json({ message: "Failed to update ticket" });
   }
 };

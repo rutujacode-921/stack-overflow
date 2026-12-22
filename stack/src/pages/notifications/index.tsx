@@ -8,6 +8,7 @@ import {
   AtSign,
   Ban,
   Gift,
+  Headphones,
   Heart,
   Loader2,
   MessageCircle,
@@ -28,6 +29,7 @@ const ICONS: Record<string, any> = {
   reputation_transfer: { Icon: Gift, cls: "text-amber-600" },
   content_removed: { Icon: ShieldAlert, cls: "text-red-600" },
   suspended: { Icon: Ban, cls: "text-red-600" },
+  support_reply: { Icon: Headphones, cls: "text-indigo-600" },
 };
 
 export default function NotificationsPage() {
@@ -75,6 +77,7 @@ export default function NotificationsPage() {
     if (n.postId) router.push(`/feed/${n.postId}`);
     else if (n.type === "follow" && n.actorId) router.push(`/users/${n.actorId}`);
     else if (n.type === "reputation_transfer" && user) router.push(`/users/${user._id}#reputation`);
+    else if (n.type === "support_reply" && user) router.push(`/users/${user._id}#support`);
   };
 
   if (!user) {

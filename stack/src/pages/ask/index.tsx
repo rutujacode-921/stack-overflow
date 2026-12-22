@@ -17,7 +17,7 @@ import { toast } from "react-toastify";
 const AskQuestionPage = () => {
   const router = useRouter();
   const { user } = useAuth();
-  const { t } = useI18n();
+  const { t, errorText } = useI18n();
   const [formData, setFormData] = useState({
     title: "",
     body: "",
@@ -74,7 +74,7 @@ const AskQuestionPage = () => {
         router.push("/");
       }
     } catch (error: any) {
-      const msg = error.response?.data?.message || t("common.error");
+      const msg = errorText(error, "common.error");
       if (error.response?.data?.code === "DAILY_LIMIT_REACHED") {
         setLimitError(msg);
       }

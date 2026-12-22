@@ -3,7 +3,7 @@ import PDFDocument from "pdfkit";
 
 export function generateInvoiceNumber() {
   const datePart = new Date().toISOString().slice(0, 10).replace(/-/g, "");
-  const randPart = crypto.randomBytes(3).toString("hex").toUpperCase();
+  const randPart = crypto.randomBytes(4).toString("hex").toUpperCase();
   return `INV-${datePart}-${randPart}`;
 }
 

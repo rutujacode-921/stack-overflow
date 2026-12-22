@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { toast } from "react-toastify";
 import axiosInstance from "./axiosinstance";
+import { currentLang, messageFromResponse, translateFor } from "./i18n/core";
 
 const AuthContext = createContext();
 
@@ -52,7 +53,8 @@ export const AuthProvider = ({ children }) => {
     refreshUser();
     const onExpired = (e) => {
       clearLocalSession();
-      toast.info(e.detail || "Your session ended. Please log in again.");
+      // AuthProvider sits above the language provider, so translate directly.
+      toast.info(messageFromResponse(e.detail, currentLang(), "auth.sessionEnded"));
     };
     window.addEventListener("auth:expired", onExpired);
     return () => window.removeEventListener("auth:expired", onExpired);
@@ -70,10 +72,10 @@ export const AuthProvider = ({ children }) => {
       });
       const { data, token } = res.data;
       persistUser(data, token);
-      toast.success("Signup Successful");
+      toast.success(translateFor(currentLang(), "auth.signupSuccess"));
       return data;
     } catch (err) {
-      const msg = err.response?.data?.message || "Signup failed";
+      const msg = messageFromResponse(err.response?.data, currentLang(), "auth.signupFailed");
       seterror(msg);
       toast.error(msg);
       throw err;
@@ -97,10 +99,10 @@ export const AuthProvider = ({ children }) => {
       if (res.data.otpRequired) return res.data;
       const { data, token } = res.data;
       persistUser(data, token);
-      toast.success("Login Successful");
+      toast.success(translateFor(currentLang(), "auth.loginSuccess"));
       return data;
     } catch (err) {
-      const msg = err.response?.data?.message || "Login failed";
+      const msg = messageFromResponse(err.response?.data, currentLang(), "auth.loginFailed");
       seterror(msg);
       toast.error(msg);
       throw err;
@@ -119,7 +121,7 @@ export const AuthProvider = ({ children }) => {
       });
       const { data, token } = res.data;
       persistUser(data, token);
-      toast.success("Login Successful");
+      toast.success(translateFor(currentLang(), "auth.loginSuccess"));
       return data;
     } finally {
       setloading(false);
@@ -138,7 +140,7 @@ export const AuthProvider = ({ children }) => {
       // Already signed out server-side.
     }
     clearLocalSession();
-    toast.info("Logged out");
+    toast.info(translateFor(currentLang(), "auth.loggedOut"));
   };
 
   return (

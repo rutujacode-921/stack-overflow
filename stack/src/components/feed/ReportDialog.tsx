@@ -16,7 +16,7 @@ export default function ReportDialog({
   open: boolean;
   onClose: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, errorText } = useI18n();
   const [reason, setReason] = useState<(typeof REASONS)[number]>("spam");
   const [details, setDetails] = useState("");
   const [busy, setBusy] = useState(false);
@@ -26,10 +26,10 @@ export default function ReportDialog({
     setBusy(true);
     try {
       const res = await axiosInstance.post(`/feed/${postId}/report`, { reason, details });
-      toast.success(res.data.message || t("report.thanks"));
+      toast.success(t("report.thanks"));
       onClose();
     } catch (err: any) {
-      toast.error(err.response?.data?.message || t("report.failed"));
+      toast.error(errorText(err, "report.failed"));
     } finally {
       setBusy(false);
     }

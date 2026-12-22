@@ -68,7 +68,7 @@ export async function downloadInvoicePdf(invoiceNumber: string) {
 export default function PricingPage() {
   const router = useRouter();
   const { user, persistUser } = useAuth();
-  const { t, formatDate } = useI18n();
+  const { t, formatDate, serverText, errorText } = useI18n();
   // Plan copy comes from the server in English; translate it by plan id.
   const planText = (plan: any, field: "description", fallback: string) => {
     const key = `plan.${plan.id}.${field}`;
@@ -156,9 +156,9 @@ export default function PricingPage() {
       setTestCheckoutData(null);
       setBillingModalOpen(false);
       setReceiptModal(verifyRes.data);
-      toast.success(verifyRes.data?.message || t("pricing.activated"));
+      toast.success(serverText(verifyRes.data, "pricing.activated"));
     } catch (err: any) {
-      toast.error(err.response?.data?.message || t("pricing.verifyFailed"));
+      toast.error(errorText(err, "pricing.verifyFailed"));
     } finally {
       setProcessing(false);
     }
@@ -213,7 +213,7 @@ export default function PricingPage() {
         setProcessing(false);
       }
     } catch (err: any) {
-      toast.error(err.response?.data?.message || t("pricing.checkoutFailed"));
+      toast.error(errorText(err, "pricing.checkoutFailed"));
       setProcessing(false);
     }
   };

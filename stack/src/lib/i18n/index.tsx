@@ -1,27 +1,19 @@
 import { useAuth } from "@/lib/AuthContext";
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import en from "./locales/en.json";
-import es from "./locales/es.json";
-import fr from "./locales/fr.json";
-import hi from "./locales/hi.json";
-import pt from "./locales/pt.json";
-import zh from "./locales/zh.json";
+import {
+  currentLang,
+  DICTS,
+  isLang,
+  LANGUAGES,
+  messageFromResponse,
+  STORAGE_KEY,
+  translateFor,
+  type LangCode,
+  type Vars,
+} from "./core";
 
-export const LANGUAGES = [
-  { code: "en", label: "English", native: "English", locale: "en-US" },
-  { code: "es", label: "Spanish", native: "Español", locale: "es-ES" },
-  { code: "hi", label: "Hindi", native: "हिन्दी", locale: "hi-IN" },
-  { code: "pt", label: "Portuguese", native: "Português", locale: "pt-BR" },
-  { code: "zh", label: "Chinese", native: "中文", locale: "zh-CN" },
-  { code: "fr", label: "French", native: "Français", locale: "fr-FR" },
-] as const;
-
-export type LangCode = (typeof LANGUAGES)[number]["code"];
-
-const DICTS: Record<LangCode, Record<string, string>> = { en, es, hi, pt, zh, fr };
-const STORAGE_KEY = "cq_lang";
-
-type Vars = Record<string, string | number | null | undefined>;
+export { currentLang, LANGUAGES, messageFromResponse, translateFor };
+export type { LangCode };
 
 interface I18nValue {
   lang: LangCode;
@@ -31,11 +23,14 @@ interface I18nValue {
   formatDateTime: (d: string | number | Date) => string;
   timeAgo: (d: string | number | Date) => string;
   applyLanguage: (code: LangCode) => void;
+  /** Message for a failed request, in the current language. */
+  errorText: (err: any, fallbackKey?: string) => string;
+  /** Message for a successful response, in the current language. */
+  serverText: (data: any, fallbackKey: string) => string;
 }
 
 const I18nContext = createContext<I18nValue | null>(null);
 
-const isLang = (v: unknown): v is LangCode => LANGUAGES.some((l) => l.code === v);
 
 export function I18nProvider({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
@@ -64,18 +59,7 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
 
   const locale = LANGUAGES.find((l) => l.code === lang)!.locale;
 
-  const t = useCallback(
-    (key: string, vars?: Vars) => {
-      let s = DICTS[lang]?.[key] ?? DICTS.en[key] ?? key;
-      if (vars) {
-        for (const [k, v] of Object.entries(vars)) {
-          s = s.split(`{${k}}`).join(String(v ?? ""));
-        }
-      }
-      return s;
-    },
-    [lang]
-  );
+  const t = useCallback((key: string, vars?: Vars) => translateFor(lang, key, vars), [lang]);
 
   const value = useMemo<I18nValue>(() => {
     const fmtDate = (d: string | number | Date, opts?: Intl.DateTimeFormatOptions) =>
@@ -98,6 +82,9 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
         return fmtDate(d);
       },
       applyLanguage: (code) => setLang(code),
+      errorText: (err, fallbackKey = "common.error") =>
+        messageFromResponse(err?.response?.data, lang, fallbackKey),
+      serverText: (data, fallbackKey) => messageFromResponse(data, lang, fallbackKey),
     };
   }, [lang, locale, t]);
 

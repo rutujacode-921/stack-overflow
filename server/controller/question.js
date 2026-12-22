@@ -11,7 +11,7 @@ export const Askquestion = async (req, res) => {
   try {
     const userDoc = await User.findById(req.userid);
     if (!userDoc) {
-      return res.status(404).json({ message: "User not found" });
+      return res.status(404).json({ message: "User not found", code: "NOT_FOUND" });
     }
 
     const plan = getEffectivePlan(userDoc);
@@ -35,11 +35,26 @@ export const Askquestion = async (req, res) => {
       }
     }
 
-    const { postquestiondata } = req.body;
+    // Only take the fields a user may set. Copying the whole body would let a
+    // client back-date `askedon` (dodging the daily limit) or preset votes.
+    const data = req.body?.postquestiondata || {};
+    const title = String(data.questiontitle || "").trim();
+    const body = String(data.questionbody || "").trim();
+    const tags = (Array.isArray(data.questiontags) ? data.questiontags : [])
+      .map((t) => String(t).trim())
+      .filter(Boolean)
+      .slice(0, 10);
+    if (!title || !body || tags.length === 0) {
+      return res
+        .status(400)
+        .json({ message: "Title, body and at least one tag are required", code: "QUESTION_INCOMPLETE" });
+    }
     const postques = new question({
-      ...postquestiondata,
+      questiontitle: title.slice(0, 300),
+      questionbody: body.slice(0, 30000),
+      questiontags: tags,
       userid: String(userDoc._id),
-      userposted: postquestiondata?.userposted || userDoc.name,
+      userposted: userDoc.name,
     });
     await postques.save();
     return res.status(200).json({ data: postques });
@@ -179,13 +194,13 @@ export const deletequestion = async (req, res) => {
   const { id: _id } = req.params;
 
   if (!mongoose.Types.ObjectId.isValid(_id)) {
-    return res.status(400).json({ message: "question unavailable" });
+    return res.status(400).json({ message: "question unavailable", code: "NOT_FOUND" });
   }
   try {
     const q = await question.findById(_id).select("userid");
-    if (!q) return res.status(404).json({ message: "question unavailable" });
+    if (!q) return res.status(404).json({ message: "question unavailable", code: "NOT_FOUND" });
     if (String(q.userid) !== String(req.user._id) && !req.isAdmin) {
-      return res.status(403).json({ message: "You can only delete your own questions" });
+      return res.status(403).json({ message: "You can only delete your own questions", code: "FORBIDDEN" });
     }
     await question.findByIdAndDelete(_id);
     return res.status(200).json({ message: "question deleted" });
@@ -199,17 +214,17 @@ export const votequestion = async (req, res) => {
   const { id: _id } = req.params;
   const { value } = req.body || {};
   if (!mongoose.Types.ObjectId.isValid(_id)) {
-    return res.status(400).json({ message: "question unavailable" });
+    return res.status(400).json({ message: "question unavailable", code: "NOT_FOUND" });
   }
   if (!["upvote", "downvote"].includes(value)) {
     return res.status(400).json({ message: "Invalid vote" });
   }
   try {
     const questionDoc = await question.findById(_id);
-    if (!questionDoc) return res.status(404).json({ message: "question unavailable" });
+    if (!questionDoc) return res.status(404).json({ message: "question unavailable", code: "NOT_FOUND" });
     const me = String(req.user._id);
     if (String(questionDoc.userid) === me) {
-      return res.status(400).json({ message: "You cannot vote on your own question" });
+      return res.status(400).json({ message: "You cannot vote on your own question", code: "VOTE_OWN" });
     }
     const hadUp = questionDoc.upvote.includes(me);
     const hadDown = questionDoc.downvote.includes(me);
@@ -245,12 +260,12 @@ export const votequestion = async (req, res) => {
 export const voteToClose = async (req, res) => {
   const { id: _id } = req.params;
   if (!mongoose.Types.ObjectId.isValid(_id)) {
-    return res.status(400).json({ message: "question unavailable" });
+    return res.status(400).json({ message: "question unavailable", code: "NOT_FOUND" });
   }
   try {
     const q = await question.findById(_id);
-    if (!q) return res.status(404).json({ message: "question unavailable" });
-    if (q.closed) return res.status(400).json({ message: "This question is already closed" });
+    if (!q) return res.status(404).json({ message: "question unavailable", code: "NOT_FOUND" });
+    if (q.closed) return res.status(400).json({ message: "This question is already closed", code: "QUESTION_ALREADY_CLOSED" });
     const me = String(req.user._id);
     if (q.closeVotes.includes(me)) {
       q.closeVotes = q.closeVotes.filter((v) => v !== me);
@@ -268,6 +283,9 @@ export const voteToClose = async (req, res) => {
       message: q.closed
         ? "Question closed"
         : `Close vote recorded (${q.closeVotes.length}/${CLOSE_VOTES_REQUIRED})`,
+      code: q.closed ? "QUESTION_CLOSED_OK" : "CLOSE_VOTE_RECORDED",
+      count: q.closeVotes.length,
+      required: CLOSE_VOTES_REQUIRED,
     });
   } catch (error) {
     console.error("voteToClose error:", error);
@@ -278,13 +296,13 @@ export const voteToClose = async (req, res) => {
 export const reopenQuestion = async (req, res) => {
   const { id: _id } = req.params;
   if (!mongoose.Types.ObjectId.isValid(_id)) {
-    return res.status(400).json({ message: "question unavailable" });
+    return res.status(400).json({ message: "question unavailable", code: "NOT_FOUND" });
   }
   const q = await question.findByIdAndUpdate(
     _id,
     { $set: { closed: false, closedAt: null, closeVotes: [] } },
     { new: true }
   );
-  if (!q) return res.status(404).json({ message: "question unavailable" });
+  if (!q) return res.status(404).json({ message: "question unavailable", code: "NOT_FOUND" });
   return res.status(200).json({ data: q, message: "Question reopened" });
 };

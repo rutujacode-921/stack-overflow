@@ -14,7 +14,7 @@ import { toast } from "react-toastify";
 
 export default function GoldCommunityPage() {
   const { user } = useAuth();
-  const { t, formatDate } = useI18n();
+  const { t, formatDate, errorText } = useI18n();
   const [posts, setPosts] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [locked, setLocked] = useState(false);
@@ -37,7 +37,7 @@ export default function GoldCommunityPage() {
       if (err.response?.status === 403 || err.response?.status === 401) {
         setLocked(true);
       } else {
-        toast.error(err.response?.data?.message || t("gold.loadFailed"));
+        toast.error(errorText(err, "gold.loadFailed"));
       }
     } finally {
       setLoading(false);
@@ -63,7 +63,7 @@ export default function GoldCommunityPage() {
       setForm({ title: "", content: "", category: "Architecture" });
       toast.success(t("gold.published"));
     } catch (err: any) {
-      toast.error(err.response?.data?.message || t("feed.publishFailed"));
+      toast.error(errorText(err, "feed.publishFailed"));
     } finally {
       setSubmitting(false);
     }
@@ -82,7 +82,7 @@ export default function GoldCommunityPage() {
       );
       setReplyText((prev) => ({ ...prev, [postId]: "" }));
     } catch (err: any) {
-      toast.error(err.response?.data?.message || t("feed.commentFailed"));
+      toast.error(errorText(err, "feed.commentFailed"));
     }
   };
 

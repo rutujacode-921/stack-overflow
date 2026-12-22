@@ -29,7 +29,7 @@ function CommentForm({
   onDone: (comment: any) => void;
   onCancel?: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, errorText } = useI18n();
   const [text, setText] = useState(initialText);
   const [mentions, setMentions] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -47,7 +47,7 @@ function CommentForm({
       setText("");
       setMentions([]);
     } catch (err: any) {
-      toast.error(err.response?.data?.message || t("feed.commentFailed"));
+      toast.error(errorText(err, "feed.commentFailed"));
     } finally {
       setBusy(false);
     }
@@ -98,7 +98,7 @@ function CommentItem({
   isReply?: boolean;
 }) {
   const { user } = useAuth();
-  const { t, timeAgo } = useI18n();
+  const { t, timeAgo, errorText } = useI18n();
   const [current, setCurrent] = useState(comment);
   const [editing, setEditing] = useState(false);
   const [editText, setEditText] = useState(comment.body);
@@ -123,7 +123,7 @@ function CommentItem({
       setCurrent(res.data.comment);
       setEditing(false);
     } catch (err: any) {
-      toast.error(err.response?.data?.message || t("feed.commentFailed"));
+      toast.error(errorText(err, "feed.commentFailed"));
     }
   };
 
@@ -134,7 +134,7 @@ function CommentItem({
       onRemoved();
       onCount(-(res.data.removedCount || 1));
     } catch (err: any) {
-      toast.error(err.response?.data?.message || t("feed.commentFailed"));
+      toast.error(errorText(err, "feed.commentFailed"));
     }
   };
 

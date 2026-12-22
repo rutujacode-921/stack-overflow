@@ -9,12 +9,12 @@ export const toggleBookmark = async (req, res) => {
     const { questionId } = req.params;
     const userDoc = await User.findById(req.userid);
     if (!userDoc) {
-      return res.status(404).json({ message: "User not found" });
+      return res.status(404).json({ message: "User not found", code: "NOT_FOUND" });
     }
 
     const exists = await Question.exists({ _id: questionId });
     if (!exists) {
-      return res.status(404).json({ message: "Question not found" });
+      return res.status(404).json({ message: "Question not found", code: "NOT_FOUND" });
     }
 
     const bookmarks = (userDoc.bookmarks || []).map((id) => String(id));
@@ -29,6 +29,7 @@ export const toggleBookmark = async (req, res) => {
         bookmarked: false,
         bookmarks: userDoc.bookmarks,
         message: "Removed from bookmarks",
+      code: "BOOKMARK_REMOVED",
       });
     }
 
@@ -37,6 +38,7 @@ export const toggleBookmark = async (req, res) => {
       return res.status(403).json({
         message: `${plan.name} plan allows up to ${plan.bookmarkLimit} bookmarks. Upgrade to Silver or Gold for unlimited bookmarks.`,
         code: "BOOKMARK_LIMIT_REACHED",
+        limit: plan.bookmarkLimit,
       });
     }
 
@@ -46,6 +48,7 @@ export const toggleBookmark = async (req, res) => {
       bookmarked: true,
       bookmarks: userDoc.bookmarks,
       message: "Saved to bookmarks",
+      code: "BOOKMARK_ADDED",
     });
   } catch (error) {
     console.error("toggleBookmark error:", error);
@@ -57,7 +60,7 @@ export const getMyBookmarks = async (req, res) => {
   try {
     const userDoc = await User.findById(req.userid).populate("bookmarks");
     if (!userDoc) {
-      return res.status(404).json({ message: "User not found" });
+      return res.status(404).json({ message: "User not found", code: "NOT_FOUND" });
     }
     const plan = getEffectivePlan(userDoc);
     return res.status(200).json({
@@ -73,7 +76,7 @@ export const getMyBookmarks = async (req, res) => {
 export const getMySupportTickets = async (req, res) => {
   try {
     const userDoc = await User.findById(req.userid);
-    if (!userDoc) return res.status(404).json({ message: "User not found" });
+    if (!userDoc) return res.status(404).json({ message: "User not found", code: "NOT_FOUND" });
     const plan = getEffectivePlan(userDoc);
     const tickets = await SupportTicket.find({ userId: userDoc._id }).sort({
       createdAt: -1,
@@ -95,15 +98,16 @@ export const createSupportTicket = async (req, res) => {
     if (!subject?.trim() || !message?.trim()) {
       return res
         .status(400)
-        .json({ message: "Subject and message are required" });
+        .json({ message: "Subject and message are required", code: "FIELDS_REQUIRED" });
     }
     const userDoc = await User.findById(req.userid);
-    if (!userDoc) return res.status(404).json({ message: "User not found" });
+    if (!userDoc) return res.status(404).json({ message: "User not found", code: "NOT_FOUND" });
 
     const plan = getEffectivePlan(userDoc);
     if (!plan.prioritySupport) {
       return res.status(403).json({
         message: "Priority Support requires a Silver or Gold subscription.",
+        code: "PRIORITY_SUPPORT_REQUIRED",
       });
     }
 
@@ -130,7 +134,7 @@ export const createSupportTicket = async (req, res) => {
 export const getCommunityPosts = async (req, res) => {
   try {
     const userDoc = await User.findById(req.userid);
-    if (!userDoc) return res.status(404).json({ message: "User not found" });
+    if (!userDoc) return res.status(404).json({ message: "User not found", code: "NOT_FOUND" });
 
     const plan = getEffectivePlan(userDoc);
     if (!plan.exclusiveCommunity) {
@@ -152,10 +156,10 @@ export const createCommunityPost = async (req, res) => {
   try {
     const { title, content, category } = req.body;
     if (!title?.trim() || !content?.trim()) {
-      return res.status(400).json({ message: "Title and content are required" });
+      return res.status(400).json({ message: "Title and content are required", code: "FIELDS_REQUIRED" });
     }
     const userDoc = await User.findById(req.userid);
-    if (!userDoc) return res.status(404).json({ message: "User not found" });
+    if (!userDoc) return res.status(404).json({ message: "User not found", code: "NOT_FOUND" });
 
     const plan = getEffectivePlan(userDoc);
     if (!plan.exclusiveCommunity) {
@@ -186,15 +190,16 @@ export const replyCommunityPost = async (req, res) => {
     const { postId } = req.params;
     const { body } = req.body;
     if (!body?.trim()) {
-      return res.status(400).json({ message: "Reply text is required" });
+      return res.status(400).json({ message: "Reply text is required", code: "FIELDS_REQUIRED" });
     }
     const userDoc = await User.findById(req.userid);
-    if (!userDoc) return res.status(404).json({ message: "User not found" });
+    if (!userDoc) return res.status(404).json({ message: "User not found", code: "NOT_FOUND" });
 
     const plan = getEffectivePlan(userDoc);
     if (!plan.exclusiveCommunity) {
       return res.status(403).json({
         message: "Exclusive community features require a Gold membership.",
+        code: "GOLD_REQUIRED",
       });
     }
 
@@ -212,7 +217,7 @@ export const replyCommunityPost = async (req, res) => {
       { new: true }
     );
     if (!updated) {
-      return res.status(404).json({ message: "Post not found" });
+      return res.status(404).json({ message: "Post not found", code: "NOT_FOUND" });
     }
     return res.status(200).json({ post: updated });
   } catch (error) {

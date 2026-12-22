@@ -11,8 +11,10 @@ import {
   FeedLike,
   FeedPost,
   Follow,
+  Notification,
   Report,
 } from "../models/feed.js";
+import { moderatorRemovePost } from "./admin.js";
 import { notify } from "../services/notify.js";
 import { hasPrivilege, RESTRICTED_DAILY_COMMENTS } from "../services/reputation.js";
 
@@ -363,7 +365,7 @@ export const getTrendingHashtags = async (req, res) => {
 export const getPost = async (req, res) => {
   try {
     const post = await loadLivePost(req.params.id);
-    if (!post) return res.status(404).json({ message: "Post not found" });
+    if (!post) return res.status(404).json({ message: "Post not found", code: "NOT_FOUND" });
     const [shaped] = await shapePosts([post.toObject()], req.user, req.isAdmin);
     return res.status(200).json({ post: shaped });
   } catch (err) {
@@ -379,10 +381,10 @@ export const createPost = async (req, res) => {
     const { type = "update", content = "", code, images, mentions } = req.body || {};
     if (!POST_TYPES.includes(type)) return res.status(400).json({ message: "Unknown post type" });
     const text = String(content).trim();
-    if (text.length > 5000) return res.status(400).json({ message: "Posts are limited to 5,000 characters" });
+    if (text.length > 5000) return res.status(400).json({ message: "Posts are limited to 5,000 characters", code: "POST_TOO_LONG" });
     const cleanedCode = cleanCode(code);
     if (!text && !cleanedCode.snippet && !(Array.isArray(images) && images.length)) {
-      return res.status(400).json({ message: "Write something, add an image, or include a code snippet" });
+      return res.status(400).json({ message: "Write something, add an image, or include a code snippet", code: "POST_EMPTY" });
     }
 
     savedImages = await saveImages(images);
@@ -412,18 +414,20 @@ export const createPost = async (req, res) => {
 export const updatePost = async (req, res) => {
   try {
     const post = await loadLivePost(req.params.id);
-    if (!post) return res.status(404).json({ message: "Post not found" });
+    if (!post) return res.status(404).json({ message: "Post not found", code: "NOT_FOUND" });
     const own = String(post.authorId) === String(req.user._id);
     if (!own && !hasPrivilege(req.user, "edit_community_posts")) {
       return res.status(403).json({
         message: "You need 100 reputation to edit other members' posts",
         code: "PRIVILEGE_REQUIRED",
+        required: 100,
+        have: req.user.reputation || 0,
       });
     }
     const { content, code, type, mentions, removeImages } = req.body || {};
     if (content !== undefined) {
       const text = String(content).trim();
-      if (text.length > 5000) return res.status(400).json({ message: "Posts are limited to 5,000 characters" });
+      if (text.length > 5000) return res.status(400).json({ message: "Posts are limited to 5,000 characters", code: "POST_TOO_LONG" });
       const before = new Set(post.mentions.map((m) => String(m.userId)));
       post.content = text;
       post.hashtags = extractHashtags(text);
@@ -448,7 +452,7 @@ export const updatePost = async (req, res) => {
       post.images = post.images.filter((u) => !drop.has(u));
     }
     if (!post.content && !post.code?.snippet && !post.images.length) {
-      return res.status(400).json({ message: "A post cannot be empty" });
+      return res.status(400).json({ message: "A post cannot be empty", code: "POST_EMPTY" });
     }
     post.editedAt = new Date();
     post.editedBy = req.user._id;
@@ -463,15 +467,20 @@ export const updatePost = async (req, res) => {
 export const deletePost = async (req, res) => {
   try {
     const post = await loadLivePost(req.params.id);
-    if (!post) return res.status(404).json({ message: "Post not found" });
+    if (!post) return res.status(404).json({ message: "Post not found", code: "NOT_FOUND" });
     const own = String(post.authorId) === String(req.user._id);
     if (!own && !req.isAdmin) {
-      return res.status(403).json({ message: "You can only delete your own posts" });
+      return res.status(403).json({ message: "You can only delete your own posts", code: "FORBIDDEN" });
+    }
+    if (!own) {
+      // An admin deleting someone else's post is a guideline removal.
+      const penalty = await moderatorRemovePost(post, req.body?.reason, req.user);
+      return res.status(200).json({ message: "Post removed and author penalised", code: "POST_REMOVED", ...penalty });
     }
     post.deletedAt = new Date();
     await post.save();
     await deleteImages(post.images);
-    return res.status(200).json({ message: "Post deleted" });
+    return res.status(200).json({ message: "Post deleted", code: "POST_DELETED" });
   } catch (err) {
     return fail(res, err, "delete post");
   }
@@ -482,7 +491,7 @@ export const deletePost = async (req, res) => {
 export const toggleLike = async (req, res) => {
   try {
     const post = await loadLivePost(req.params.id);
-    if (!post) return res.status(404).json({ message: "Post not found" });
+    if (!post) return res.status(404).json({ message: "Post not found", code: "NOT_FOUND" });
     const removed = await FeedLike.findOneAndDelete({ postId: post._id, userId: req.user._id });
     let liked;
     if (removed) {
@@ -492,7 +501,16 @@ export const toggleLike = async (req, res) => {
       try {
         await FeedLike.create({ postId: post._id, userId: req.user._id });
         await FeedPost.updateOne({ _id: post._id }, { $inc: { likeCount: 1 } });
-        notify({ recipientId: post.authorId, actor: req.user, type: "like", postId: post._id, preview: post.content });
+        // Liking, unliking and liking again notifies the author only once.
+        const alreadyTold = await Notification.exists({
+          recipientId: post.authorId,
+          actorId: req.user._id,
+          type: "like",
+          postId: post._id,
+        });
+        if (!alreadyTold) {
+          notify({ recipientId: post.authorId, actor: req.user, type: "like", postId: post._id, preview: post.content });
+        }
       } catch (e) {
         if (e.code !== 11000) throw e; // double-click race: already liked
       }
@@ -508,7 +526,7 @@ export const toggleLike = async (req, res) => {
 export const toggleBookmark = async (req, res) => {
   try {
     const post = await loadLivePost(req.params.id);
-    if (!post) return res.status(404).json({ message: "Post not found" });
+    if (!post) return res.status(404).json({ message: "Post not found", code: "NOT_FOUND" });
     const removed = await FeedBookmark.findOneAndDelete({ postId: post._id, userId: req.user._id });
     if (removed) return res.status(200).json({ bookmarked: false });
     try {
@@ -522,14 +540,24 @@ export const toggleBookmark = async (req, res) => {
   }
 };
 
+/**
+ * Record a share. Anyone may share the link, but only a signed-in member's
+ * first share of a post counts towards trending, so the count can't be pumped.
+ */
 export const sharePost = async (req, res) => {
   try {
-    const post = await FeedPost.findOneAndUpdate(
-      { _id: isId(req.params.id) ? req.params.id : null, deletedAt: null },
-      { $inc: { shareCount: 1 } },
-      { new: true }
-    );
-    if (!post) return res.status(404).json({ message: "Post not found" });
+    if (!isId(req.params.id)) return res.status(404).json({ message: "Post not found", code: "NOT_FOUND" });
+    const live = { _id: req.params.id, deletedAt: null };
+    let post = null;
+    if (req.user) {
+      post = await FeedPost.findOneAndUpdate(
+        { ...live, sharedBy: { $ne: req.user._id } },
+        { $inc: { shareCount: 1 }, $addToSet: { sharedBy: req.user._id } },
+        { new: true }
+      );
+    }
+    if (!post) post = await FeedPost.findOne(live);
+    if (!post) return res.status(404).json({ message: "Post not found", code: "NOT_FOUND" });
     return res.status(200).json({ shareCount: post.shareCount, path: `/feed/${post._id}` });
   } catch (err) {
     return fail(res, err, "share post");
@@ -539,13 +567,13 @@ export const sharePost = async (req, res) => {
 export const reportPost = async (req, res) => {
   try {
     const post = await loadLivePost(req.params.id);
-    if (!post) return res.status(404).json({ message: "Post not found" });
+    if (!post) return res.status(404).json({ message: "Post not found", code: "NOT_FOUND" });
     if (String(post.authorId) === String(req.user._id)) {
-      return res.status(400).json({ message: "You cannot report your own post" });
+      return res.status(400).json({ message: "You cannot report your own post", code: "REPORT_OWN" });
     }
     const { reason, details = "" } = req.body || {};
     const allowed = ["spam", "harassment", "hate", "nsfw", "misinformation", "other"];
-    if (!allowed.includes(reason)) return res.status(400).json({ message: "Choose a reason" });
+    if (!allowed.includes(reason)) return res.status(400).json({ message: "Choose a reason", code: "FIELDS_REQUIRED" });
     try {
       await Report.create({
         postId: post._id,
@@ -555,7 +583,7 @@ export const reportPost = async (req, res) => {
         details: String(details).slice(0, 1000),
       });
     } catch (e) {
-      if (e.code === 11000) return res.status(409).json({ message: "You already reported this post" });
+      if (e.code === 11000) return res.status(409).json({ message: "You already reported this post", code: "ALREADY_REPORTED" });
       throw e;
     }
     return res.status(201).json({ message: "Thanks. Moderators will review this post." });
@@ -568,7 +596,9 @@ export const reportPost = async (req, res) => {
 
 export const getComments = async (req, res) => {
   try {
-    if (!isId(req.params.id)) return res.status(404).json({ message: "Post not found" });
+    if (!isId(req.params.id) || !(await FeedPost.exists({ _id: req.params.id, deletedAt: null }))) {
+      return res.status(404).json({ message: "Post not found", code: "NOT_FOUND" });
+    }
     const limit = clampLimit(req.query.limit || 20);
     const cursor = decodeCursor(req.query.cursor);
     const parentId = isId(req.query.parentId) ? new ObjectId(String(req.query.parentId)) : null;
@@ -596,10 +626,10 @@ export const getComments = async (req, res) => {
 export const addComment = async (req, res) => {
   try {
     const post = await loadLivePost(req.params.id);
-    if (!post) return res.status(404).json({ message: "Post not found" });
+    if (!post) return res.status(404).json({ message: "Post not found", code: "NOT_FOUND" });
     const body = String(req.body?.body || "").trim();
-    if (!body) return res.status(400).json({ message: "Comment cannot be empty" });
-    if (body.length > 2000) return res.status(400).json({ message: "Comments are limited to 2,000 characters" });
+    if (!body) return res.status(400).json({ message: "Comment cannot be empty", code: "COMMENT_INVALID" });
+    if (body.length > 2000) return res.status(400).json({ message: "Comments are limited to 2,000 characters", code: "COMMENT_INVALID" });
 
     // Below 50 reputation, commenting is rate-limited.
     if (!hasPrivilege(req.user, "comment_unrestricted")) {
@@ -613,6 +643,7 @@ export const addComment = async (req, res) => {
         return res.status(403).json({
           message: `Members under 50 reputation can post ${RESTRICTED_DAILY_COMMENTS} comments a day. Earn 50 reputation to comment without restrictions.`,
           code: "COMMENT_LIMIT",
+          limit: RESTRICTED_DAILY_COMMENTS,
         });
       }
     }
@@ -622,7 +653,7 @@ export const addComment = async (req, res) => {
       parent = isId(req.body.parentId)
         ? await FeedComment.findOne({ _id: req.body.parentId, postId: post._id, deletedAt: null })
         : null;
-      if (!parent) return res.status(404).json({ message: "The comment you replied to was removed" });
+      if (!parent) return res.status(404).json({ message: "The comment you replied to was removed", code: "NOT_FOUND" });
       // Replies are one level deep: replying to a reply attaches to its thread.
       if (parent.parentId) parent = await FeedComment.findById(parent.parentId);
     }
@@ -661,12 +692,12 @@ export const updateComment = async (req, res) => {
     const comment = isId(req.params.commentId)
       ? await FeedComment.findOne({ _id: req.params.commentId, deletedAt: null })
       : null;
-    if (!comment) return res.status(404).json({ message: "Comment not found" });
+    if (!comment) return res.status(404).json({ message: "Comment not found", code: "NOT_FOUND" });
     if (String(comment.authorId) !== String(req.user._id)) {
-      return res.status(403).json({ message: "You can only edit your own comments" });
+      return res.status(403).json({ message: "You can only edit your own comments", code: "FORBIDDEN" });
     }
     const body = String(req.body?.body || "").trim();
-    if (!body || body.length > 2000) return res.status(400).json({ message: "Comment must be 1 to 2,000 characters" });
+    if (!body || body.length > 2000) return res.status(400).json({ message: "Comment must be 1 to 2,000 characters", code: "COMMENT_INVALID" });
     comment.body = body;
     comment.mentions = await resolveMentions(body, [
       ...(req.body?.mentions || []),
@@ -687,13 +718,13 @@ export const deleteComment = async (req, res) => {
     const comment = isId(req.params.commentId)
       ? await FeedComment.findOne({ _id: req.params.commentId, deletedAt: null })
       : null;
-    if (!comment) return res.status(404).json({ message: "Comment not found" });
+    if (!comment) return res.status(404).json({ message: "Comment not found", code: "NOT_FOUND" });
     const post = await FeedPost.findById(comment.postId).select("authorId");
     const allowed =
       String(comment.authorId) === String(req.user._id) ||
       String(post?.authorId) === String(req.user._id) ||
       req.isAdmin;
-    if (!allowed) return res.status(403).json({ message: "You cannot delete this comment" });
+    if (!allowed) return res.status(403).json({ message: "You cannot delete this comment", code: "FORBIDDEN" });
 
     comment.deletedAt = new Date();
     await comment.save();
@@ -720,11 +751,11 @@ export const deleteComment = async (req, res) => {
 export const toggleFollow = async (req, res) => {
   try {
     const targetId = req.params.userId;
-    if (!isId(targetId)) return res.status(404).json({ message: "User not found" });
+    if (!isId(targetId)) return res.status(404).json({ message: "User not found", code: "NOT_FOUND" });
     if (String(targetId) === String(req.user._id)) {
-      return res.status(400).json({ message: "You cannot follow yourself" });
+      return res.status(400).json({ message: "You cannot follow yourself", code: "FOLLOW_SELF" });
     }
-    if (!(await User.exists({ _id: targetId }))) return res.status(404).json({ message: "User not found" });
+    if (!(await User.exists({ _id: targetId }))) return res.status(404).json({ message: "User not found", code: "NOT_FOUND" });
 
     const removed = await Follow.findOneAndDelete({ followerId: req.user._id, followingId: targetId });
     if (removed) {
@@ -751,7 +782,7 @@ export const toggleFollow = async (req, res) => {
 export const listConnections = (direction) => async (req, res) => {
   try {
     const { userId } = req.params;
-    if (!isId(userId)) return res.status(404).json({ message: "User not found" });
+    if (!isId(userId)) return res.status(404).json({ message: "User not found", code: "NOT_FOUND" });
     const page = Math.max(parseInt(req.query.page, 10) || 0, 0);
     const limit = clampLimit(req.query.limit || 20);
     const filter = direction === "followers" ? { followingId: userId } : { followerId: userId };

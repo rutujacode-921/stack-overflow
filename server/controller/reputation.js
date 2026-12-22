@@ -21,9 +21,9 @@ const todayKey = () => {
 export const getReputation = async (req, res) => {
   try {
     const { userId } = req.params;
-    if (!isId(userId)) return res.status(404).json({ message: "User not found" });
+    if (!isId(userId)) return res.status(404).json({ message: "User not found", code: "NOT_FOUND" });
     const target = await User.findById(userId).select("name reputation role email");
-    if (!target) return res.status(404).json({ message: "User not found" });
+    if (!target) return res.status(404).json({ message: "User not found", code: "NOT_FOUND" });
 
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 100);
     const filter = { userId };
@@ -108,20 +108,24 @@ export const transferReputation = async (req, res) => {
     const { minBalanceExclusive, maxPerTransaction, maxPerDay } = TRANSFER_RULES;
 
     if (!Number.isInteger(amount) || amount < 1) {
-      return res.status(400).json({ message: "Amount must be a whole number of at least 1" });
+      return res.status(400).json({ message: "Amount must be a whole number of at least 1", code: "TRANSFER_INVALID" });
     }
     if (amount > maxPerTransaction) {
-      return res.status(400).json({ message: `You can transfer at most ${maxPerTransaction} points per transaction` });
+      return res.status(400).json({
+        message: `You can transfer at most ${maxPerTransaction} points per transaction`,
+        code: "TRANSFER_MAX_PER_TX",
+        max: maxPerTransaction,
+      });
     }
     if (reason.length < 3 || reason.length > 200) {
-      return res.status(400).json({ message: "Give a reason between 3 and 200 characters" });
+      return res.status(400).json({ message: "Give a reason between 3 and 200 characters", code: "TRANSFER_INVALID" });
     }
-    if (!isId(receiverId)) return res.status(400).json({ message: "Choose who receives the points" });
+    if (!isId(receiverId)) return res.status(400).json({ message: "Choose who receives the points", code: "TRANSFER_INVALID" });
     if (receiverId === String(req.user._id)) {
-      return res.status(400).json({ message: "You cannot transfer reputation to yourself" });
+      return res.status(400).json({ message: "You cannot transfer reputation to yourself", code: "TRANSFER_SELF" });
     }
     const receiver = await User.findById(receiverId).select("name");
-    if (!receiver) return res.status(404).json({ message: "Receiving user not found" });
+    if (!receiver) return res.status(404).json({ message: "Receiving user not found", code: "NOT_FOUND" });
 
     const day = todayKey();
     const sender = await User.findOneAndUpdate(
@@ -149,14 +153,21 @@ export const transferReputation = async (req, res) => {
       const rep = current?.reputation || 0;
       const used = current?.transferDay === day ? current.transferredToday : 0;
       let message = "Transfer could not be completed";
+      let code = "TRANSFER_INVALID";
+      const remaining = Math.max(maxPerDay - used, 0);
       if (rep <= minBalanceExclusive) {
         message = `You need more than ${minBalanceExclusive} reputation to transfer points (you have ${rep})`;
+        code = "TRANSFER_MIN_BALANCE";
       } else if (amount > rep) {
         message = `You only have ${rep} reputation`;
+        code = "TRANSFER_INSUFFICIENT";
       } else if (used + amount > maxPerDay) {
-        message = `Daily limit is ${maxPerDay} points. You can still send ${Math.max(maxPerDay - used, 0)} today`;
+        message = `Daily limit is ${maxPerDay} points. You can still send ${remaining} today`;
+        code = "TRANSFER_DAILY_LIMIT";
       }
-      return res.status(400).json({ message });
+      return res
+        .status(400)
+        .json({ message, code, min: minBalanceExclusive, have: rep, max: maxPerDay, remaining });
     }
 
     const transfer = await ReputationTransfer.create({
@@ -182,7 +193,7 @@ export const transferReputation = async (req, res) => {
         { $inc: { reputation: amount, transferredToday: -amount } }
       );
       await ReputationTransfer.deleteOne({ _id: transfer._id });
-      return res.status(404).json({ message: "Receiving user not found" });
+      return res.status(404).json({ message: "Receiving user not found", code: "NOT_FOUND" });
     }
 
     // The sender's balance already changed atomically above; just log it.

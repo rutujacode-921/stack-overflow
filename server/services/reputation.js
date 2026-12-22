@@ -23,7 +23,6 @@ export const PRIVILEGES = {
   comment_unrestricted: { min: 50, label: "Comment without restrictions" },
   edit_community_posts: { min: 100, label: "Edit community posts" },
   vote_to_close: { min: 250, label: "Vote to close questions" },
-  report_content: { min: 500, label: "Report inappropriate content" },
 };
 
 /** Below the commenting threshold, users may post this many comments per day. */

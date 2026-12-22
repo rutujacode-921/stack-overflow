@@ -13,7 +13,7 @@ import { toast } from "react-toastify";
  */
 export default function LanguageSwitcher() {
   const { user, persistUser } = useAuth();
-  const { lang, t, applyLanguage } = useI18n();
+  const { lang, t, applyLanguage, errorText } = useI18n();
   const router = useRouter();
   const [pending, setPending] = useState<LangCode | null>(null);
   const [challenge, setChallenge] = useState<OtpChallenge | null>(null);
@@ -37,7 +37,7 @@ export default function LanguageSwitcher() {
         toast.warn(t("lang.phoneRequired"));
         if (user?._id) router.push(`/users/${user._id}?edit=1`);
       } else {
-        toast.error(data?.message || t("lang.failed"));
+        toast.error(errorText(err, "lang.failed"));
       }
     } finally {
       setBusy(false);
@@ -70,7 +70,7 @@ export default function LanguageSwitcher() {
       setPending(null);
       toast.success(t("lang.changed"));
     } catch (err: any) {
-      setError(err.response?.data?.message || t("lang.failed"));
+      setError(errorText(err, "lang.failed"));
     } finally {
       setBusy(false);
     }

@@ -47,10 +47,14 @@ function detectDeviceType(ua) {
   return "desktop";
 }
 
+/**
+ * The caller's IP. X-Forwarded-For is only honoured when TRUST_PROXY is set
+ * (Express then resolves req.ip from it); otherwise any client could put a fake
+ * address in that header and it would end up in the security logs.
+ */
 export function getClientIp(req) {
-  const forwarded = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
-  const raw = forwarded || req.socket?.remoteAddress || req.ip || "";
-  return raw.replace(/^::ffff:/, "");
+  const raw = (process.env.TRUST_PROXY ? req.ip : req.socket?.remoteAddress) || req.ip || "";
+  return String(raw).replace(/^::ffff:/, "");
 }
 
 function isPrivateIp(ip) {

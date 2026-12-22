@@ -40,7 +40,7 @@ axiosInstance.interceptors.response.use(
       localStorage.getItem("user")
     ) {
       window.dispatchEvent(
-        new CustomEvent("auth:expired", { detail: err.response.data.message })
+        new CustomEvent("auth:expired", { detail: err.response.data })
       );
     }
     return Promise.reject(err);

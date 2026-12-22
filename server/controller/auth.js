@@ -12,7 +12,15 @@ import { Follow } from "../models/feed.js";
 import { LoginActivity, Otp, Session } from "../models/security.js";
 import { isSuspended, sessionMaxAgeMs } from "../middleware/auth.js";
 import { describeDevice, getDeviceInfo } from "../services/deviceInfo.js";
-import { issueOtp, OtpError, verifyOtp } from "../services/otpService.js";
+import {
+  devEchoEnabled,
+  issueOtp,
+  maskEmail,
+  maskPhone,
+  OtpError,
+  verifyOtp,
+} from "../services/otpService.js";
+import { sendSms } from "../services/smsService.js";
 import {
   isAdminUser,
   listPrivileges,
@@ -124,17 +132,17 @@ export const Signup = async (req, res) => {
   const phone = normalizePhone(req.body.phone);
   try {
     if (!name || !email || !password) {
-      return res.status(400).json({ message: "All fields are required" });
+      return res.status(400).json({ message: "All fields are required", code: "FIELDS_REQUIRED" });
     }
     if (phone && (phone.length < 10 || phone.length > 15)) {
-      return res.status(400).json({ message: "Enter a valid phone number (10 to 15 digits)" });
+      return res.status(400).json({ message: "Enter a valid phone number (10 to 15 digits)", code: "PHONE_INVALID" });
     }
     const exisitinguser = await user.findOne({ email });
     if (exisitinguser) {
-      return res.status(400).json({ message: "User already exists" });
+      return res.status(400).json({ message: "User already exists", code: "USER_EXISTS" });
     }
     if (phone && (await user.exists({ phone }))) {
-      return res.status(400).json({ message: "Phone number is already registered" });
+      return res.status(400).json({ message: "Phone number is already registered", code: "PHONE_TAKEN" });
     }
     const hashpassword = await bcrypt.hash(password, 12);
     const device = await getDeviceInfo(req);
@@ -172,7 +180,7 @@ export const Login = async (req, res) => {
     const exisitinguser = await user.findOne({ email });
     if (!exisitinguser) {
       recordLogin({ email: String(email || ""), ...device, status: "failed", detail: "unknown email" });
-      return res.status(404).json({ message: "User does not exist" });
+      return res.status(404).json({ message: "User does not exist", code: "USER_NOT_FOUND" });
     }
 
     const ispasswordcrct = await bcrypt.compare(
@@ -187,7 +195,7 @@ export const Login = async (req, res) => {
         status: "failed",
         detail: "wrong password",
       });
-      return res.status(400).json({ message: "Invalid password" });
+      return res.status(400).json({ message: "Invalid password", code: "INVALID_PASSWORD" });
     }
 
     // Unrecognised device: prove control of the email address first.
@@ -262,7 +270,7 @@ export const verifyLoginOtp = async (req, res) => {
       throw err;
     }
     const account = await user.findById(otp.userId);
-    if (!account) return res.status(404).json({ message: "User does not exist" });
+    if (!account) return res.status(404).json({ message: "User does not exist", code: "USER_NOT_FOUND" });
 
     if (rememberDevice) await trustDevice(account, device);
     const { token, session } = await issueSession(account, device);
@@ -290,18 +298,18 @@ export const resendLoginOtp = async (req, res) => {
   const { challengeId } = req.body || {};
   try {
     if (!/^[a-f\d]{24}$/i.test(String(challengeId || ""))) {
-      return res.status(400).json({ message: "Verification session not found. Log in again." });
+      return res.status(400).json({ message: "Verification session not found. Log in again.", code: "OTP_NOT_FOUND" });
     }
     const previous = await Otp.findById(challengeId);
     if (!previous || previous.purpose !== "login") {
-      return res.status(400).json({ message: "Verification session not found. Log in again." });
+      return res.status(400).json({ message: "Verification session not found. Log in again.", code: "OTP_NOT_FOUND" });
     }
     const device = await getDeviceInfo(req);
     if ((previous.meta?.deviceId || "") !== device.deviceId) {
-      return res.status(400).json({ message: "Log in again from this device." });
+      return res.status(400).json({ message: "Log in again from this device.", code: "OTP_DEVICE_MISMATCH" });
     }
     const account = await user.findById(previous.userId);
-    if (!account) return res.status(404).json({ message: "User does not exist" });
+    if (!account) return res.status(404).json({ message: "User does not exist", code: "USER_NOT_FOUND" });
     const challenge = await issueOtp({
       user: account,
       purpose: "login",
@@ -374,13 +382,13 @@ export const getSessions = async (req, res) => {
 export const revokeSession = async (req, res) => {
   const { sessionId } = req.params;
   if (!mongoose.Types.ObjectId.isValid(sessionId)) {
-    return res.status(400).json({ message: "Session not found" });
+    return res.status(400).json({ message: "Session not found", code: "NOT_FOUND" });
   }
   const result = await Session.updateOne(
     { _id: sessionId, userId: req.userid, revokedAt: null },
     { $set: { revokedAt: new Date(), revokedReason: "revoked_by_user" } }
   );
-  if (!result.matchedCount) return res.status(404).json({ message: "Session not found" });
+  if (!result.matchedCount) return res.status(404).json({ message: "Session not found", code: "NOT_FOUND" });
   return res.status(200).json({
     message: "Session signed out",
     current: sessionId === req.sessionId,
@@ -394,7 +402,11 @@ export const revokeOtherSessions = async (req, res) => {
   );
   return res
     .status(200)
-    .json({ message: `Signed out ${result.modifiedCount} other session(s)` });
+    .json({
+      message: `Signed out ${result.modifiedCount} other session(s)`,
+      code: "SESSIONS_REVOKED_OTHERS",
+      count: result.modifiedCount,
+    });
 };
 
 export const removeTrustedDevice = async (req, res) => {
@@ -419,7 +431,7 @@ export const getMyLoginHistory = async (req, res) => {
 export const requestLanguageChange = async (req, res) => {
   const language = String(req.body?.language || "");
   if (!SUPPORTED_LANGUAGES.includes(language)) {
-    return res.status(400).json({ message: "Unsupported language" });
+    return res.status(400).json({ message: "Unsupported language", code: "LANGUAGE_UNSUPPORTED" });
   }
   try {
     const account = await user.findById(req.userid);
@@ -458,7 +470,7 @@ export const verifyLanguageChange = async (req, res) => {
     });
     const language = otp.meta?.language;
     if (!SUPPORTED_LANGUAGES.includes(language)) {
-      return res.status(400).json({ message: "Unsupported language" });
+      return res.status(400).json({ message: "Unsupported language", code: "LANGUAGE_UNSUPPORTED" });
     }
     const updated = await user.findByIdAndUpdate(
       req.userid,
@@ -482,11 +494,11 @@ export const getMe = async (req, res) => {
 export const getUserById = async (req, res) => {
   const { id } = req.params;
   if (!mongoose.Types.ObjectId.isValid(id)) {
-    return res.status(404).json({ message: "User not found" });
+    return res.status(404).json({ message: "User not found", code: "NOT_FOUND" });
   }
   try {
     const found = await user.findById(id);
-    if (!found) return res.status(404).json({ message: "User not found" });
+    if (!found) return res.status(404).json({ message: "User not found", code: "NOT_FOUND" });
     const self = String(req.userid) === String(id);
     const isFollowing =
       req.userid && !self
@@ -504,18 +516,19 @@ export const getUserById = async (req, res) => {
 export const forgotPassword = async (req, res) => {
   const identifier = String(req.body?.identifier || "").trim();
   if (!identifier) {
-    return res.status(400).json({ message: "Enter your registered email or phone number" });
+    return res.status(400).json({ message: "Enter your registered email or phone number", code: "RESET_IDENTIFIER_INVALID" });
   }
   try {
     const isEmail = identifier.includes("@");
     const phone = normalizePhone(identifier);
     if (!isEmail && phone.length < 10) {
-      return res.status(400).json({ message: "Enter a valid email address or phone number" });
+      return res.status(400).json({ message: "Enter a valid email address or phone number", code: "RESET_IDENTIFIER_INVALID" });
     }
     const account = await user.findOne(isEmail ? { email: identifier } : { phone });
     if (!account) {
       return res.status(404).json({
         message: `No account found with that ${isEmail ? "email address" : "phone number"}`,
+        code: isEmail ? "RESET_EMAIL_NOT_FOUND" : "RESET_PHONE_NOT_FOUND",
       });
     }
 
@@ -526,6 +539,7 @@ export const forgotPassword = async (req, res) => {
     ) {
       return res.status(429).json({
         message: "You can use this option only one time per day.",
+        code: "RESET_ONCE_PER_DAY",
       });
     }
 
@@ -544,14 +558,26 @@ export const forgotPassword = async (req, res) => {
       newPassword,
     });
 
-    const [local, domain] = account.email.split("@");
-    const maskedEmail = `${local.slice(0, 2)}${"*".repeat(Math.max(local.length - 2, 1))}@${domain}`;
+    // A reset asked for by phone number is also delivered to that phone.
+    let smsStatus = null;
+    if (!isEmail) {
+      ({ status: smsStatus } = await sendSms(
+        account.phone,
+        `Your new Code-Quest password is ${newPassword} . Use it to log in.`
+      ));
+    }
+
+    const destinations = [maskEmail(account.email)];
+    if (smsStatus === "sent" || smsStatus === "dev") destinations.unshift(maskPhone(account.phone));
 
     return res.status(200).json({
-      message: `A new password has been sent to ${maskedEmail}.`,
+      message: `A new password has been sent to ${destinations.join(" and ")}.`,
+      code: "RESET_SENT",
+      destination: destinations.join(" / "),
       emailStatus,
-      // Only set when no real SMTP is configured (Ethereal test inbox), for local testing.
-      emailPreviewUrl,
+      // The test-inbox link reveals the new password, so it is only returned in
+      // local development (same rule as on-screen OTP codes), never in production.
+      emailPreviewUrl: devEchoEnabled() ? emailPreviewUrl : null,
     });
   } catch (error) {
     console.error("forgotPassword error:", error);
@@ -592,12 +618,12 @@ export const updateprofile = async (req, res) => {
     return res.status(400).json({ message: "User unavailable" });
   }
   if (String(req.userid) !== String(_id)) {
-    return res.status(403).json({ message: "You can only edit your own profile" });
+    return res.status(403).json({ message: "You can only edit your own profile", code: "FORBIDDEN" });
   }
   try {
     const $set = {};
     if (typeof name === "string") {
-      if (!name.trim()) return res.status(400).json({ message: "Name cannot be empty" });
+      if (!name.trim()) return res.status(400).json({ message: "Name cannot be empty", code: "NAME_REQUIRED" });
       $set.name = name.trim().slice(0, 60);
     }
     if (typeof about === "string") $set.about = about.slice(0, 2000);
@@ -608,10 +634,10 @@ export const updateprofile = async (req, res) => {
     if (rawPhone !== undefined) {
       const phone = normalizePhone(rawPhone);
       if (phone && (phone.length < 10 || phone.length > 15)) {
-        return res.status(400).json({ message: "Enter a valid phone number (10 to 15 digits)" });
+        return res.status(400).json({ message: "Enter a valid phone number (10 to 15 digits)", code: "PHONE_INVALID" });
       }
       if (phone && (await user.exists({ phone, _id: { $ne: _id } }))) {
-        return res.status(400).json({ message: "Phone number is already registered" });
+        return res.status(400).json({ message: "Phone number is already registered", code: "PHONE_TAKEN" });
       }
       $set.phone = phone;
     }

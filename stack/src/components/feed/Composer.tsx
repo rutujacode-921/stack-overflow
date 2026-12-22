@@ -37,7 +37,7 @@ function readImage(file: File): Promise<string> {
 }
 
 export default function Composer({ onCreated }: { onCreated: (post: any) => void }) {
-  const { t } = useI18n();
+  const { t, errorText } = useI18n();
   const [type, setType] = useState<(typeof POST_TYPES)[number]>("update");
   const [content, setContent] = useState("");
   const [mentions, setMentions] = useState<string[]>([]);
@@ -82,7 +82,7 @@ export default function Composer({ onCreated }: { onCreated: (post: any) => void
       setType("update");
       toast.success(t("feed.published"));
     } catch (err: any) {
-      toast.error(err.response?.data?.message || t("feed.publishFailed"));
+      toast.error(errorText(err, "feed.publishFailed"));
     } finally {
       setBusy(false);
     }

@@ -7,7 +7,9 @@ import {
   removeAnswer,
   removePost,
   removeQuestion,
+  listSupportTickets,
   suspendUser,
+  updateSupportTicket,
   unsuspendUser,
 } from "../controller/admin.js";
 import auth, { requireAdmin } from "../middleware/auth.js";
@@ -26,4 +28,7 @@ router.post("/users/:userId/suspend", suspendUser);
 router.post("/users/:userId/unsuspend", unsuspendUser);
 
 router.get("/login-activity", getLoginActivity);
+
+router.get("/support", listSupportTickets);
+router.patch("/support/:ticketId", updateSupportTicket);
 export default router;

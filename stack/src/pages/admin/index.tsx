@@ -3,6 +3,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import Mainlayout from "@/layout/Mainlayout";
 import { useAuth } from "@/lib/AuthContext";
 import axiosInstance, { assetUrl } from "@/lib/axiosinstance";
@@ -12,10 +13,10 @@ import Link from "next/link";
 import React, { useEffect, useState } from "react";
 import { toast } from "react-toastify";
 
-type Tab = "reports" | "users" | "logins";
+type Tab = "reports" | "users" | "logins" | "support";
 
 function ReportsTab() {
-  const { t, formatDateTime } = useI18n();
+  const { t, formatDateTime, errorText } = useI18n();
   const [status, setStatus] = useState("pending");
   const [reports, setReports] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -37,11 +38,11 @@ function ReportsTab() {
   const act = async (fn: () => Promise<any>) => {
     try {
       const res = await fn();
-      toast.success(res.data.message);
+      toast.success(t("common.saved"));
       if (res.data.autoSuspendedUntil) toast.warn(t("admin.autoSuspended"));
       load();
     } catch (err: any) {
-      toast.error(err.response?.data?.message || t("common.error"));
+      toast.error(errorText(err, "common.error"));
     }
   };
 
@@ -140,7 +141,7 @@ function ReportsTab() {
 }
 
 function UsersTab() {
-  const { t, formatDateTime } = useI18n();
+  const { t, formatDateTime, errorText } = useI18n();
   const [q, setQ] = useState("");
   const [flagged, setFlagged] = useState(false);
   const [users, setUsers] = useState<any[]>([]);
@@ -164,7 +165,7 @@ function UsersTab() {
       toast.success(t("admin.userSuspended"));
       load();
     } catch (err: any) {
-      toast.error(err.response?.data?.message || t("common.error"));
+      toast.error(errorText(err, "common.error"));
     }
   };
   const unsuspend = async (u: any) => {
@@ -345,6 +346,118 @@ function LoginsTab() {
   );
 }
 
+const TICKET_STATUSES = ["open", "in_progress", "resolved"];
+
+/** Priority-support inbox: Gold (VIP) tickets first, then Silver, oldest first. */
+function SupportTab() {
+  const { t, formatDateTime, errorText } = useI18n();
+  const [status, setStatus] = useState<string>("");
+  const [tickets, setTickets] = useState<any[]>([]);
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      const res = await axiosInstance.get("/admin/support", { params: { status: status || undefined } });
+      setTickets(res.data.tickets);
+      setCounts(res.data.counts || {});
+    } catch (err: any) {
+      toast.error(errorText(err, "common.error"));
+    } finally {
+      setLoading(false);
+    }
+  };
+  useEffect(() => {
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status]);
+
+  const update = async (ticketId: string, body: { reply?: string; status?: string }) => {
+    setBusy(ticketId);
+    try {
+      await axiosInstance.patch(`/admin/support/${ticketId}`, body);
+      toast.success(t("common.saved"));
+      if (body.reply) setDrafts((d) => ({ ...d, [ticketId]: "" }));
+      load();
+    } catch (err: any) {
+      toast.error(errorText(err, "common.error"));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant={status === "" ? "default" : "outline"} onClick={() => setStatus("")}>
+          {t("admin.support.unresolved")} ({(counts.open || 0) + (counts.in_progress || 0)})
+        </Button>
+        {TICKET_STATUSES.map((s) => (
+          <Button key={s} size="sm" variant={status === s ? "default" : "outline"} onClick={() => setStatus(s)}>
+            {t(`support.status.${s}`)} ({counts[s] || 0})
+          </Button>
+        ))}
+      </div>
+      {loading && <Loader2 className="w-6 h-6 animate-spin" />}
+      {!loading && tickets.length === 0 && <p className="text-sm text-gray-500">{t("admin.support.empty")}</p>}
+      {tickets.map((ticket) => (
+        <Card key={ticket._id}>
+          <CardContent className="p-4 space-y-3">
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <Badge className={ticket.priority === "vip" ? "bg-amber-500 text-white" : "bg-slate-500 text-white"}>
+                {t(`admin.support.priority.${ticket.priority}`)}
+              </Badge>
+              <Badge variant="outline">{t(`support.status.${ticket.status}`)}</Badge>
+              <span className="font-semibold">{ticket.subject}</span>
+              <span className="text-gray-500 text-xs">
+                {t("admin.by")}{" "}
+                <Link href={`/users/${ticket.userId}`} className="text-blue-600 hover:underline">{ticket.userName}</Link>{" "}
+                · {ticket.userEmail} · {formatDateTime(ticket.createdAt)}
+              </span>
+            </div>
+            <p className="text-sm whitespace-pre-wrap break-words rounded border bg-gray-50 p-3">{ticket.message}</p>
+            {ticket.adminReply && (
+              <div className="text-sm rounded border border-indigo-200 bg-indigo-50 p-3">
+                <p className="text-xs font-semibold text-indigo-800">
+                  {t("support.staffReply")} · {formatDateTime(ticket.repliedAt)}
+                </p>
+                <p className="whitespace-pre-wrap break-words">{ticket.adminReply}</p>
+              </div>
+            )}
+            <Textarea
+              rows={3}
+              value={drafts[ticket._id] || ""}
+              onChange={(e) => setDrafts((d) => ({ ...d, [ticket._id]: e.target.value }))}
+              placeholder={t("admin.support.replyPlaceholder")}
+            />
+            <div className="flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                disabled={busy === ticket._id || !(drafts[ticket._id] || "").trim()}
+                onClick={() => update(ticket._id, { reply: drafts[ticket._id] })}
+              >
+                {t("admin.support.send")}
+              </Button>
+              {ticket.status !== "resolved" ? (
+                <Button size="sm" variant="outline" disabled={busy === ticket._id} onClick={() => update(ticket._id, { status: "resolved" })}>
+                  {t("admin.support.resolve")}
+                </Button>
+              ) : (
+                <Button size="sm" variant="outline" disabled={busy === ticket._id} onClick={() => update(ticket._id, { status: "open" })}>
+                  {t("admin.support.reopen")}
+                </Button>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+      ))}
+    </div>
+  );
+}
+
 export default function AdminPage() {
   const { user } = useAuth();
   const { t } = useI18n();
@@ -368,7 +481,7 @@ export default function AdminPage() {
           <ShieldAlert className="w-6 h-6 text-red-600" /> {t("admin.title")}
         </h1>
         <div role="tablist" className="flex gap-1 border-b">
-          {(["reports", "users", "logins"] as Tab[]).map((k) => (
+          {(["reports", "users", "logins", "support"] as Tab[]).map((k) => (
             <button
               key={k}
               role="tab"
@@ -390,6 +503,7 @@ export default function AdminPage() {
             {tab === "reports" && <ReportsTab />}
             {tab === "users" && <UsersTab />}
             {tab === "logins" && <LoginsTab />}
+            {tab === "support" && <SupportTab />}
           </CardContent>
         </Card>
       </div>

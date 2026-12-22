@@ -12,7 +12,7 @@ const DEVICE_ICON: Record<string, any> = { mobile: Smartphone, tablet: Tablet };
 
 /** Active sessions (revocable remotely), trusted devices, and recent sign-ins. */
 export default function SessionsPanel() {
-  const { t, formatDateTime, timeAgo } = useI18n();
+  const { t, formatDateTime, timeAgo, errorText, serverText } = useI18n();
   const { clearLocalSession } = useAuth();
   const [data, setData] = useState<any>(null);
   const [history, setHistory] = useState<any[]>([]);
@@ -41,14 +41,14 @@ export default function SessionsPanel() {
       toast.success(t("sessions.revoked"));
       load();
     } catch (err: any) {
-      toast.error(err.response?.data?.message || t("common.error"));
+      toast.error(errorText(err, "common.error"));
     }
   };
 
   const revokeOthers = async () => {
     if (!window.confirm(t("sessions.confirmOthers"))) return;
     const res = await axiosInstance.post("/user/sessions/revoke-others");
-    toast.success(res.data.message);
+    toast.success(serverText(res.data, "common.saved"));
     load();
   };
 
