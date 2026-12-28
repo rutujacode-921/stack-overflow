@@ -19,7 +19,7 @@ import {
   updateComment,
   updatePost,
 } from "../controller/feed.js";
-import auth, { optionalAuth, requireActive } from "../middleware/auth.js";
+import auth, { optionalAuth, requireActive, requirePrivilege } from "../middleware/auth.js";
 
 const router = express.Router();
 const write = [auth, requireActive];
@@ -42,8 +42,8 @@ router.delete("/:id", auth, deletePost);
 router.post("/:id/like", ...write, toggleLike);
 router.post("/:id/bookmark", auth, toggleBookmark);
 router.post("/:id/share", optionalAuth, sharePost);
-// Every signed-in, non-suspended member may report a post (one report per post).
-router.post("/:id/report", ...write, reportPost);
+// Reporting is a reputation privilege unlocked at 500 points (admins always may).
+router.post("/:id/report", ...write, requirePrivilege("report_content"), reportPost);
 router.get("/:id/comments", getComments);
 router.post("/:id/comments", ...write, addComment);
 

@@ -11,7 +11,7 @@ import feedroutes from "./routes/feed.js";
 import notificationroutes from "./routes/notifications.js";
 import reputationroutes from "./routes/reputation.js";
 import adminroutes from "./routes/admin.js";
-import { UPLOAD_DIR } from "./controller/feed.js";
+import { serveFeedImage, UPLOAD_DIR } from "./controller/feed.js";
 const app = express();
 dotenv.config();
 // Honour X-Forwarded-For only when deployed behind a known proxy.
@@ -33,7 +33,8 @@ app.use(
   express.static(UPLOAD_DIR, {
     maxAge: "30d",
     immutable: true,
-    fallthrough: false,
+    // Not on disk (the usual case now) → look in MongoDB below.
+    fallthrough: true,
     setHeaders: (res) => {
       res.setHeader("X-Content-Type-Options", "nosniff");
       res.setHeader("Content-Security-Policy", "default-src 'none'");
@@ -41,6 +42,7 @@ app.use(
     },
   })
 );
+app.get("/uploads/feed/:name", serveFeedImage);
 app.get("/", (req, res) => {
   res.send("Stackoverflow clone is running perfect");
 });

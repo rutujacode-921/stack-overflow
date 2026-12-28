@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import mongoose from "mongoose";
 import { getEffectivePlanId } from "../config/plans.js";
 import User from "../models/auth.js";
+import { FeedImage } from "../models/feedImage.js";
 import {
   FeedBookmark,
   FeedComment,
@@ -113,26 +114,49 @@ async function saveImages(dataUrls) {
     if (buf.length > MAX_IMAGE_BYTES) throw new InputError("Each image must be 3 MB or smaller.");
     const sig = IMAGE_SIGNATURES.find((s) => s.test(buf));
     if (!sig) throw new InputError("Images must be PNG, JPEG, GIF or WebP.");
-    return { buf, ext: sig.ext };
+    return { buf, ext: sig.ext, mime: sig.mime };
   });
-  await fs.mkdir(UPLOAD_DIR, { recursive: true });
-  const urls = [];
-  for (const { buf, ext } of decoded) {
-    const name = `${crypto.randomBytes(16).toString("hex")}.${ext}`;
-    await fs.writeFile(path.join(UPLOAD_DIR, name), buf);
-    urls.push(`/uploads/feed/${name}`);
-  }
-  return urls;
+  // Stored in MongoDB (not on disk) so images survive server restarts and redeploys.
+  const docs = decoded.map(({ buf, ext, mime }) => ({
+    name: `${crypto.randomBytes(16).toString("hex")}.${ext}`,
+    mime,
+    data: buf,
+  }));
+  await FeedImage.insertMany(docs);
+  return docs.map((d) => `/uploads/feed/${d.name}`);
 }
 
 async function deleteImages(urls = []) {
   for (const u of urls) {
     const name = path.basename(String(u));
-    if (/^[a-f\d]{32}\.(png|jpg|gif|webp)$/.test(name)) {
+    if (IMAGE_NAME_RE.test(name)) {
+      await FeedImage.deleteOne({ name }).catch(() => {});
+      // Images uploaded before the move to MongoDB live on disk.
       await fs.unlink(path.join(UPLOAD_DIR, name)).catch(() => {});
     }
   }
 }
+
+const IMAGE_NAME_RE = /^[a-f\d]{32}\.(png|jpg|gif|webp)$/;
+
+/** GET /uploads/feed/:name — serve a feed image stored in MongoDB. */
+export const serveFeedImage = async (req, res) => {
+  const name = String(req.params.name || "");
+  if (!IMAGE_NAME_RE.test(name)) return res.status(404).end();
+  try {
+    const img = await FeedImage.findOne({ name }).lean();
+    if (!img) return res.status(404).end();
+    res.setHeader("Content-Type", img.mime);
+    res.setHeader("Cache-Control", "public, max-age=2592000, immutable");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Content-Security-Policy", "default-src 'none'");
+    res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+    return res.send(Buffer.from(img.data.buffer ?? img.data));
+  } catch (error) {
+    console.error("serveFeedImage error:", error);
+    return res.status(500).end();
+  }
+};
 
 function cleanCode(code) {
   const snippet = String(code?.snippet || "").replace(/\s+$/, "");

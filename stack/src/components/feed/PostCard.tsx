@@ -243,6 +243,13 @@ export default function PostCard({ post, defaultCommentsOpen, onChange, onRemove
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => {
                         setMenuOpen(false);
+                        const allowed =
+                          user?.isAdmin ||
+                          user?.privileges?.find((p: any) => p.key === "report_content")?.unlocked;
+                        if (!allowed) {
+                          toast.info(t("feed.reportLocked", { rep: user?.reputation ?? 0 }));
+                          return;
+                        }
                         setReportOpen(true);
                       }}
                       className="w-full text-left px-3 py-1.5 hover:bg-gray-50 flex items-center gap-2"
